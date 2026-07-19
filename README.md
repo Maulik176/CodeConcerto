@@ -20,6 +20,12 @@ CodeConcerto is an AI-assisted code-review studio that turns program structure i
 
 > **The short version:** CodeConcerto transforms source code into a deterministic, multi-track score. Functions lead the melody, loops drive percussion, variables form the bass, and branches move the harmony. OpenAI adds contextual semantic review; verified failures bend the groove into a localized glitch-hop cue. Fix the code and the dissonant layer disappears.
 
+## Hackathon pitch deck
+
+**[Open the 12-slide pitch deck (PDF)](./docs/pitch/CodeConcerto-Pitch-Deck.pdf)** · [Download the editable PowerPoint / Google Slides source](./docs/pitch/CodeConcerto-Pitch-Deck.pptx)
+
+The deck presents the product tension, code-to-score insight, working review loop, musical Git diff, hybrid OpenAI architecture, MCP surface, product readiness, and roadmap as a concise launch-style story for judges.
+
 ## Why CodeConcerto?
 
 Code review is visually dense. A developer must scan syntax, control flow, scope, findings, and diffs through the same channel: the screen.
