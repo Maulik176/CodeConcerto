@@ -28,6 +28,9 @@ export const SAMPLE_BUGGY = `type Order = {
   items: Array<{ price: number }>;
 };
 
+declare function chargeCard(total: number): Promise<{ id: string }>;
+declare function saveReceipt(orderId: string, paymentId: string): Promise<void>;
+
 export async function checkout(order: Order) {
   const total = order.items.reduce((sum, item) => sum + item.price, 0);
   const payment = chargeCard(total);
@@ -40,6 +43,9 @@ export const SAMPLE_FIXED = `type Order = {
   id: string;
   items: Array<{ price: number }>;
 };
+
+declare function chargeCard(total: number): Promise<{ id: string }>;
+declare function saveReceipt(orderId: string, paymentId: string): Promise<void>;
 
 export async function checkout(order: Order) {
   const total = order.items.reduce((sum, item) => sum + item.price, 0);

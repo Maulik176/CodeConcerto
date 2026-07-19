@@ -569,7 +569,7 @@ export default function CodeConcertoStudio() {
         setPlaybackTime(current);
         const sounding = target.events.find((note) => current >= note.time && current <= note.time + Math.min(note.duration, 0.42));
         setActiveLine(sounding?.line || null);
-        const bugNote = target.events.find((note) => note.track === "dissonance" && current >= note.time - 0.035 && current <= note.time + Math.max(note.duration, 0.45));
+        const bugNote = target.events.find((note) => note.track === "dissonance" && current >= note.time - 0.035 && current <= note.time + Math.max(note.duration, 1.6));
         const bugCueKey = bugNote ? `${bugNote.line}:${bugNote.label}` : null;
         if (bugCueKey !== lastBugCueRef.current) {
           lastBugCueRef.current = bugCueKey;

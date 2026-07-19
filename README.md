@@ -14,7 +14,7 @@ CodeConcerto is an AI-assisted code-review studio that turns program structure i
 [![Model Context Protocol](https://img.shields.io/badge/MCP-5_tools-080907?style=flat-square)](https://modelcontextprotocol.io/)
 [![Tone.js](https://img.shields.io/badge/Tone.js-Sampled_audio-080907?style=flat-square)](https://tonejs.github.io/)
 
-[Product tour](#product-tour) · [90-second judge walkthrough](#90-second-judge-walkthrough) · [How it works](#how-it-works) · [Run locally](#quick-start) · [MCP tools](#mcp-integration)
+[Product tour](#product-tour) · [90-second judge walkthrough](#90-second-judge-walkthrough) · [Presenter clickstream](./docs/demo/DEMO_CLICKSTREAM.md) · [How it works](#how-it-works) · [Run locally](#quick-start) · [MCP tools](#mcp-integration)
 
 </div>
 
@@ -43,6 +43,8 @@ This creates a closed feedback loop:
 ## 90-second judge walkthrough
 
 After starting the app, use this path to see the complete product story:
+
+For the timed narration, proof points, preflight checklist, and 30-second fallback, use the **[presenter clickstream](./docs/demo/DEMO_CLICKSTREAM.md)**.
 
 1. Keep the default **Async checkout bug** example selected.
 2. Choose a musical style and click **Sonify code**.

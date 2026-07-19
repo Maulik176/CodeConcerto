@@ -83,10 +83,15 @@ export function analyzeJavaScriptScopes(code: string): Finding[] {
     return [parserFinding(error)];
   }
 
+  const ambientFunctionNames = new Set(
+    ast.program.body.flatMap((node) =>
+      t.isTSDeclareFunction(node) && node.id ? [node.id.name] : [],
+    ),
+  );
   const unresolved = new Map<string, UnresolvedReference>();
   const record = (path: NodePath<t.Identifier>) => {
     const name = path.node.name;
-    if (RUNTIME_GLOBALS.has(name) || path.scope.hasBinding(name)) return;
+    if (RUNTIME_GLOBALS.has(name) || ambientFunctionNames.has(name) || path.scope.hasBinding(name)) return;
     const line = Math.max(1, path.node.loc?.start.line || 1);
     const existing = unresolved.get(name) || { name, lines: new Set<number>() };
     existing.lines.add(line);
@@ -95,6 +100,7 @@ export function analyzeJavaScriptScopes(code: string): Finding[] {
 
   traverseAst(ast, {
     ReferencedIdentifier(path) {
+      if (!path.isIdentifier()) return;
       if (isTypeOnlyReference(path)) return;
       record(path);
     },

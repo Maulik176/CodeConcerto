@@ -79,6 +79,15 @@ test("keeps the full detected-bug message visible", async () => {
   assert.doesNotMatch(bugMessageRule, /overflow:\s*hidden|text-overflow:\s*ellipsis|white-space:\s*nowrap/);
 });
 
+test("keeps the canonical bug cue actionable and focused on the async race", () => {
+  const review = augmentReviewWithStaticAnalysis(analyzeLocally(SAMPLE_BUGGY), SAMPLE_BUGGY);
+
+  assert.equal(review.findings.length, 1);
+  assert.equal(review.findings[0].id, "async-payment-race");
+  assert.match(SAMPLE_BUGGY, /declare function chargeCard/);
+  assert.match(SAMPLE_BUGGY, /declare function saveReceipt/);
+});
+
 test("ships generated non-hero illustrations as optimized local WebP assets", async () => {
   const studioSource = await readFile(new URL("../app/CodeConcertoStudio.tsx", import.meta.url), "utf8");
   assert.doesNotMatch(studioSource, /picsum\.photos/i);

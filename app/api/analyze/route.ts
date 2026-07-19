@@ -3,6 +3,8 @@ import { augmentReviewWithStaticAnalysis } from "../../lib/static-analysis";
 
 export const runtime = "edge";
 
+const OPENAI_REVIEW_TIMEOUT_MS = 12_000;
+
 const reviewSchema = {
   type: "object",
   additionalProperties: false,
@@ -56,6 +58,42 @@ function outputText(payload: unknown): string | null {
   return null;
 }
 
+function sameRootCause(deterministic: ReviewResult["findings"][number], candidate: ReviewResult["findings"][number]) {
+  if (deterministic.line === candidate.line) return true;
+  const text = `${candidate.title} ${candidate.explanation} ${candidate.suggestion}`.toLowerCase();
+  if (deterministic.id === "async-payment-race") return /payment|receipt|promise|await/.test(text);
+  if (deterministic.id === "unsafe-eval") return /\beval\b|dynamic code/.test(text);
+  if (deterministic.id === "silent-catch") return /catch|discarded error|swallowed error/.test(text);
+  if (deterministic.id === "coercive-equality") return /loose equality|coercive equality|type coercion/.test(text);
+  if (deterministic.id.startsWith("syntax-error-")) return /syntax|parse/.test(text);
+  if (deterministic.id.startsWith("unresolved-reference-")) {
+    const name = deterministic.title.replace(/^Unresolved identifier:\s*/i, "").toLowerCase();
+    return text.includes(name) && /unresolved|undeclared|not defined|referenceerror/.test(text);
+  }
+  return false;
+}
+
+function reconcileFindings(aiFindings: ReviewResult["findings"], deterministicFindings: ReviewResult["findings"]) {
+  const consumedAiFindings = new Set<number>();
+  const verified = deterministicFindings.map((deterministic) => {
+    const matches = aiFindings
+      .map((candidate, index) => ({ candidate, index }))
+      .filter(({ candidate }) => sameRootCause(deterministic, candidate));
+    for (const { index } of matches) consumedAiFindings.add(index);
+    const primary = matches.find(({ candidate }) => candidate.line === deterministic.line)?.candidate || matches[0]?.candidate;
+    return primary
+      ? {
+          ...deterministic,
+          explanation: primary.explanation,
+          suggestion: primary.suggestion,
+          musicalCue: primary.musicalCue,
+        }
+      : deterministic;
+  });
+  const contextual = aiFindings.filter((_, index) => !consumedAiFindings.has(index));
+  return [...verified, ...contextual].slice(0, 12);
+}
+
 export async function POST(request: Request) {
   const body = (await request.json().catch(() => null)) as { code?: unknown } | null;
   const code = typeof body?.code === "string" ? body.code.slice(0, 14_000) : "";
@@ -70,13 +108,14 @@ export async function POST(request: Request) {
   try {
     const response = await fetch("https://api.openai.com/v1/responses", {
       method: "POST",
+      signal: AbortSignal.timeout(OPENAI_REVIEW_TIMEOUT_MS),
       headers: {
         Authorization: `Bearer ${apiKey}`,
         "Content-Type": "application/json",
       },
       body: JSON.stringify({
         model: "gpt-5.6-terra",
-        reasoning: { effort: "medium" },
+        reasoning: { effort: "low" },
         input: [
           {
             role: "developer",
@@ -104,19 +143,19 @@ export async function POST(request: Request) {
     const text = outputText(payload);
     if (!text) return Response.json(fallback);
     const review = JSON.parse(text) as Omit<ReviewResult, "source">;
-    const deterministicFindings = fallback.findings.filter((finding) =>
-      !review.findings.some((candidate) => candidate.line === finding.line),
-    );
-    const findings = [...review.findings, ...deterministicFindings].slice(0, 12);
-    const deterministicCorrection = deterministicFindings.length > 0 && review.patchedCode === code && fallback.patchedCode !== code;
+    const findings = reconcileFindings(review.findings, fallback.findings);
+    const deterministicCorrection = review.patchedCode === code && fallback.patchedCode !== code;
+    const summary = findings.length === 0
+      ? "The program’s control flow and references resolve cleanly."
+      : `${findings.length} semantic ${findings.length === 1 ? "break disturbs" : "breaks disturb"} the intended control flow.`;
     return Response.json({
       ...review,
-      summary: review.findings.length === 0 && deterministicFindings.length > 0 ? fallback.summary : review.summary,
-      riskScore: Math.max(review.riskScore, deterministicFindings.length > 0 ? fallback.riskScore : 0),
-      key: review.findings.length === 0 && deterministicFindings.length > 0 ? fallback.key : review.key,
+      summary,
+      riskScore: Math.max(review.riskScore, fallback.riskScore),
+      key: findings.length > 0 ? fallback.key : review.key,
       findings,
       patchedCode: deterministicCorrection ? fallback.patchedCode : review.patchedCode,
-      musicalNarrative: review.findings.length === 0 && deterministicFindings.length > 0 ? fallback.musicalNarrative : review.musicalNarrative,
+      musicalNarrative: findings.length > 0 ? review.musicalNarrative : fallback.musicalNarrative,
       source: "openai" satisfies ReviewResult["source"],
     });
   } catch {
