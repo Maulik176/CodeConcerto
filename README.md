@@ -283,10 +283,7 @@ The test suite covers server rendering, optimized local illustration assets, det
 - MPE-aware MIDI export for preserving microtonal glitch gestures
 - Custom mapping profiles for teams, codebases, and learning environments
 
-## Attribution
-
-CodeConcerto’s original code-token taxonomy, style model, multi-track composition approach, and piano-roll interaction were adapted from [jpablortiz96/codesonify](https://github.com/jpablortiz96/codesonify), used under its MIT License.
-
-CodeConcerto extends that foundation with a new React interface, sampled and dynamically mixed browser audio, hybrid deterministic and OpenAI semantic review, exact source-line risk localization, fix-to-resolution playback, musical Git diffs, language key signatures, five MCP tools, responsive accessibility work, and deployment support.
+## Ending Notes
+CodeConcerto brings a new React interface, sampled and dynamically mixed browser audio, hybrid deterministic and OpenAI semantic review, exact source-line risk localization, fix-to-resolution playback, musical Git diffs, language key signatures, five MCP tools, responsive accessibility work, and deployment support.
 
 See [`THIRD_PARTY_NOTICES.md`](./THIRD_PARTY_NOTICES.md) for required license notices and audio attributions.
