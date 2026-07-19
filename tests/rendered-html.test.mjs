@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile, stat } from "node:fs/promises";
 import test from "node:test";
-import { MUSIC_STYLES, analyzeCodeProfile, composeCode } from "../app/lib/music.ts";
+import { MUSIC_STYLES, activeSourceLineAt, analyzeCodeProfile, composeCode } from "../app/lib/music.ts";
 import { SAMPLE_BUGGY, analyzeLocally } from "../app/lib/concerto.ts";
 import { humanizeNote } from "../app/lib/realistic-audio.ts";
 import { analyzeJavaScriptScopes, augmentReviewWithStaticAnalysis } from "../app/lib/static-analysis.ts";
@@ -246,6 +246,17 @@ test("builds the playback analysis code profile", () => {
   assert.equal(profile.loops, 1);
   assert.equal(profile.conditionals, 1);
   assert.ok(profile.nestingDepth >= 2);
+});
+
+test("advances source-line follow mode past the long ambient key bed", () => {
+  const events = [
+    { line: 1, time: 0, duration: 40, track: "ambient", label: "Key bed" },
+    { line: 18, time: 12, duration: 0.4, track: "melody", label: "Control phrase" },
+    { line: 19, time: 13.2, duration: 0.2, track: "percussion", label: "Iteration pulse" },
+  ];
+
+  assert.equal(activeSourceLineAt(events, 12.2), 18);
+  assert.equal(activeSourceLineAt(events, 14), 19);
 });
 
 test("humanizes sampled performances deterministically", () => {

@@ -32,6 +32,7 @@ import {
 } from "./lib/concerto";
 import {
   MUSIC_STYLES,
+  activeSourceLineAt,
   composeCode,
   composeDiff,
   createMidiFile,
@@ -211,6 +212,12 @@ function drawComposition(canvas: HTMLCanvasElement, composition: MusicCompositio
   const plotWidth = Math.max(1, width - labelWidth - rightPadding);
   const plotHeight = Math.max(1, height - topPadding - bottomPadding);
   const laneHeight = plotHeight / Math.max(1, composition.tracks.length);
+  const followsPlayback = composition.duration > 24;
+  const viewDuration = followsPlayback ? Math.min(18, composition.duration) : composition.duration;
+  const viewStart = followsPlayback
+    ? Math.max(0, Math.min(composition.duration - viewDuration, currentTime - viewDuration * 0.32))
+    : 0;
+  const viewEnd = viewStart + viewDuration;
 
   context.fillStyle = "#080907";
   context.fillRect(0, 0, width, height);
@@ -242,8 +249,11 @@ function drawComposition(canvas: HTMLCanvasElement, composition: MusicCompositio
     context.fillText(track.name.toUpperCase(), labelWidth - 9, laneTop + laneHeight / 2 + 3);
 
     track.notes.forEach((note) => {
-      const x = labelWidth + (note.time / composition.duration) * plotWidth;
-      const noteWidth = Math.max(3, (note.duration / composition.duration) * plotWidth);
+      const clippedStart = Math.max(note.time, viewStart);
+      const clippedEnd = Math.min(note.time + note.duration, viewEnd);
+      if (clippedEnd < viewStart || clippedStart > viewEnd || clippedEnd <= clippedStart) return;
+      const x = labelWidth + ((clippedStart - viewStart) / viewDuration) * plotWidth;
+      const noteWidth = Math.max(3, ((clippedEnd - clippedStart) / viewDuration) * plotWidth);
       const pitchOffset = ((note.midi % 12) / 11 - 0.5) * laneHeight * 0.42;
       const y = laneTop + laneHeight / 2 - pitchOffset - 2;
       const active = currentTime >= note.time && currentTime <= note.time + note.duration;
@@ -262,7 +272,7 @@ function drawComposition(canvas: HTMLCanvasElement, composition: MusicCompositio
 
   context.globalAlpha = 1;
   context.shadowBlur = 0;
-  const progress = Math.max(0, Math.min(1, currentTime / composition.duration));
+  const progress = Math.max(0, Math.min(1, (currentTime - viewStart) / viewDuration));
   const playheadX = labelWidth + progress * plotWidth;
   const gradient = context.createLinearGradient(0, topPadding, 0, height - bottomPadding);
   gradient.addColorStop(0, "rgba(255,255,255,0)");
@@ -567,8 +577,7 @@ export default function CodeConcertoStudio() {
       drawComposition(canvasRef.current as HTMLCanvasElement, target, current);
       if (timestamp - lastPaintRef.current > 70) {
         setPlaybackTime(current);
-        const sounding = target.events.find((note) => current >= note.time && current <= note.time + Math.min(note.duration, 0.42));
-        setActiveLine(sounding?.line || null);
+        setActiveLine(activeSourceLineAt(target.events, current));
         const bugNote = target.events.find((note) => note.track === "dissonance" && current >= note.time - 0.035 && current <= note.time + Math.max(note.duration, 1.6));
         const bugCueKey = bugNote ? `${bugNote.line}:${bugNote.label}` : null;
         if (bugCueKey !== lastBugCueRef.current) {
@@ -644,6 +653,19 @@ export default function CodeConcertoStudio() {
   useEffect(() => {
     if (!isPlaying) paint(playbackTime);
   }, [isPlaying, paint, playbackTime]);
+
+  useEffect(() => {
+    if (!isPlaying || mode !== "compose" || activeLine === null) return;
+    const textarea = textareaRef.current;
+    if (!textarea) return;
+    const computedLineHeight = Number.parseFloat(window.getComputedStyle(textarea).lineHeight);
+    const lineHeight = Number.isFinite(computedLineHeight) ? computedLineHeight : 22;
+    const visibleLines = Math.max(1, Math.floor(textarea.clientHeight / lineHeight));
+    const targetTopLine = Math.max(0, activeLine - 1 - Math.floor(visibleLines * 0.4));
+    const nextScrollTop = Math.min(textarea.scrollHeight - textarea.clientHeight, targetTopLine * lineHeight);
+    textarea.scrollTop = nextScrollTop;
+    if (lineNumbersRef.current) lineNumbersRef.current.scrollTop = nextScrollTop;
+  }, [activeLine, isPlaying, mode]);
 
   useEffect(() => () => stopComposition(), [stopComposition]);
 

@@ -64,6 +64,35 @@ export type MusicComposition = {
   };
 };
 
+const SOURCE_LINE_TRACK_PRIORITY: Record<TrackKind, number> = {
+  dissonance: 8,
+  addition: 7,
+  deletion: 7,
+  melody: 6,
+  harmony: 5,
+  bass: 4,
+  percussion: 3,
+  ambient: 1,
+};
+
+export function activeSourceLineAt(events: MusicNote[], currentTime: number) {
+  let activeLine: number | null = null;
+  let latestStart = -1;
+  let priority = -1;
+
+  for (const note of events) {
+    if (note.label === "Key bed" || note.time > currentTime + 0.02) continue;
+    const nextPriority = SOURCE_LINE_TRACK_PRIORITY[note.track];
+    if (note.time > latestStart + 0.001 || (Math.abs(note.time - latestStart) <= 0.001 && nextPriority > priority)) {
+      activeLine = note.line;
+      latestStart = note.time;
+      priority = nextPriority;
+    }
+  }
+
+  return activeLine;
+}
+
 type StylePreset = {
   label: string;
   icon: string;
