@@ -1,0 +1,118 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900" viewBox="0 0 1600 900" role="img" aria-labelledby="title desc">
+  <title id="title">CodeConcerto architecture</title>
+  <desc id="desc">Source code or a Git diff flows through deterministic structural analysis and optional OpenAI semantic review. Verified findings feed a deterministic composition engine, which drives audio, visualization, MIDI export, MCP tools, and a fix-and-replay loop.</desc>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#11130f"/>
+      <stop offset="0.55" stop-color="#080a08"/>
+      <stop offset="1" stop-color="#10120e"/>
+    </linearGradient>
+    <linearGradient id="lime" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#ecff6a"/>
+      <stop offset="1" stop-color="#b9ff38"/>
+    </linearGradient>
+    <linearGradient id="violet" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#9b87ff"/>
+      <stop offset="1" stop-color="#5e70ff"/>
+    </linearGradient>
+    <filter id="glow" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="8" result="blur"/>
+      <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+    <pattern id="grid" width="48" height="48" patternUnits="userSpaceOnUse">
+      <path d="M48 0H0V48" fill="none" stroke="#dfff3f" stroke-opacity="0.035"/>
+    </pattern>
+    <marker id="arrow" viewBox="0 0 12 12" refX="10" refY="6" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M1 1l9 5-9 5z" fill="#dfff3f"/>
+    </marker>
+    <marker id="arrowMuted" viewBox="0 0 12 12" refX="10" refY="6" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M1 1l9 5-9 5z" fill="#72776b"/>
+    </marker>
+  </defs>
+
+  <rect width="1600" height="900" rx="42" fill="url(#bg)"/>
+  <rect x="1" y="1" width="1598" height="898" rx="41" fill="none" stroke="#353a30" stroke-width="2"/>
+  <rect width="1600" height="900" rx="42" fill="url(#grid)"/>
+
+  <text x="78" y="82" fill="#dfff3f" font-family="Inter, ui-sans-serif, system-ui, sans-serif" font-size="19" font-weight="700" letter-spacing="4">SYSTEM ARCHITECTURE</text>
+  <text x="78" y="138" fill="#f2f3eb" font-family="Inter, ui-sans-serif, system-ui, sans-serif" font-size="42" font-weight="730">One source. Two reviewers. One reproducible score.</text>
+
+  <g font-family="Inter, ui-sans-serif, system-ui, sans-serif">
+    <rect x="72" y="246" width="260" height="178" rx="24" fill="#151812" stroke="#41463a" stroke-width="2"/>
+    <circle cx="112" cy="286" r="18" fill="#dfff3f" fill-opacity="0.13" stroke="#dfff3f"/>
+    <path d="M104 286h16M112 278v16" stroke="#dfff3f" stroke-width="2"/>
+    <text x="146" y="293" fill="#dfff3f" font-size="16" font-weight="700" letter-spacing="2">INPUT</text>
+    <text x="104" y="344" fill="#f5f6ee" font-size="27" font-weight="700">Source code</text>
+    <text x="104" y="379" fill="#9fa395" font-size="18">or a real Git diff</text>
+
+    <rect x="424" y="206" width="304" height="158" rx="24" fill="#151812" stroke="#62695a" stroke-width="2"/>
+    <rect x="449" y="231" width="48" height="48" rx="14" fill="#dfff3f" fill-opacity="0.12"/>
+    <path d="M461 245h24M461 255h16M461 265h20" stroke="#dfff3f" stroke-width="3" stroke-linecap="round"/>
+    <text x="517" y="248" fill="#dfff3f" font-size="15" font-weight="700" letter-spacing="1.5">DETERMINISTIC</text>
+    <text x="449" y="316" fill="#f5f6ee" font-size="25" font-weight="700">AST + lexical scope</text>
+    <text x="449" y="343" fill="#9fa395" font-size="16">syntax · bindings · complexity</text>
+
+    <rect x="424" y="416" width="304" height="158" rx="24" fill="#151812" stroke="#5c557d" stroke-width="2"/>
+    <rect x="449" y="441" width="48" height="48" rx="14" fill="#8875ff" fill-opacity="0.16"/>
+    <circle cx="473" cy="465" r="9" fill="none" stroke="#9b87ff" stroke-width="2"/>
+    <path d="M473 449v7M473 474v7M457 465h7M482 465h7" stroke="#9b87ff" stroke-width="2"/>
+    <text x="517" y="458" fill="#9b87ff" font-size="15" font-weight="700" letter-spacing="1.5">OPTIONAL AI</text>
+    <text x="449" y="526" fill="#f5f6ee" font-size="25" font-weight="700">OpenAI review</text>
+    <text x="449" y="553" fill="#9fa395" font-size="16">async flow · integrity · security</text>
+
+    <rect x="816" y="294" width="290" height="190" rx="28" fill="#1a1e14" stroke="#dfff3f" stroke-width="2"/>
+    <rect x="843" y="319" width="92" height="28" rx="14" fill="#dfff3f" fill-opacity="0.14"/>
+    <text x="860" y="339" fill="#dfff3f" font-size="13" font-weight="800" letter-spacing="1.5">VERIFIED</text>
+    <text x="843" y="391" fill="#f5f6ee" font-size="27" font-weight="700">Merged findings</text>
+    <text x="843" y="426" fill="#9fa395" font-size="17">exact source lines</text>
+    <text x="843" y="454" fill="#9fa395" font-size="17">explanation + minimal fix</text>
+
+    <rect x="1196" y="246" width="330" height="286" rx="30" fill="#1a1e14" stroke="#dfff3f" stroke-width="2"/>
+    <circle cx="1241" cy="292" r="20" fill="url(#lime)" filter="url(#glow)"/>
+    <path d="M1234 292l5 5 10-12" fill="none" stroke="#0a0b09" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="1275" y="299" fill="#dfff3f" font-size="15" font-weight="800" letter-spacing="1.5">COMPOSER</text>
+    <text x="1228" y="360" fill="#f5f6ee" font-size="28" font-weight="700">Deterministic score</text>
+    <text x="1228" y="396" fill="#9fa395" font-size="17">notes · tracks · key · tempo</text>
+    <line x1="1228" y1="427" x2="1494" y2="427" stroke="#3e4338"/>
+    <text x="1228" y="468" fill="#dfff3f" font-size="16" font-weight="700">Same source + style</text>
+    <text x="1228" y="496" fill="#9fa395" font-size="16">always produces the same score</text>
+
+    <rect x="300" y="686" width="250" height="112" rx="22" fill="#131611" stroke="#3a4034"/>
+    <text x="326" y="725" fill="#71e4ff" font-size="15" font-weight="800" letter-spacing="1.4">PERFORM</text>
+    <text x="326" y="760" fill="#f5f6ee" font-size="22" font-weight="700">Tone.js + Web Audio</text>
+    <text x="326" y="784" fill="#9fa395" font-size="14">sampled playback + fallback</text>
+
+    <rect x="586" y="686" width="250" height="112" rx="22" fill="#131611" stroke="#3a4034"/>
+    <text x="612" y="725" fill="#dfff3f" font-size="15" font-weight="800" letter-spacing="1.4">SEE</text>
+    <text x="612" y="760" fill="#f5f6ee" font-size="22" font-weight="700">Synchronized roll</text>
+    <text x="612" y="784" fill="#9fa395" font-size="14">notes + exact source lines</text>
+
+    <rect x="872" y="686" width="250" height="112" rx="22" fill="#131611" stroke="#3a4034"/>
+    <text x="898" y="725" fill="#9b87ff" font-size="15" font-weight="800" letter-spacing="1.4">EXPORT</text>
+    <text x="898" y="760" fill="#f5f6ee" font-size="22" font-weight="700">Multi-track MIDI</text>
+    <text x="898" y="784" fill="#9fa395" font-size="14">editable in any DAW</text>
+
+    <rect x="1158" y="686" width="250" height="112" rx="22" fill="#131611" stroke="#3a4034"/>
+    <text x="1184" y="725" fill="#ff718a" font-size="15" font-weight="800" letter-spacing="1.4">AUTOMATE</text>
+    <text x="1184" y="760" fill="#f5f6ee" font-size="22" font-weight="700">Five MCP tools</text>
+    <text x="1184" y="784" fill="#9fa395" font-size="14">editor + agent workflows</text>
+  </g>
+
+  <g fill="none" stroke="#dfff3f" stroke-width="3" stroke-linecap="round" marker-end="url(#arrow)">
+    <path d="M332 310H394Q408 310 408 296V285Q408 285 424 285"/>
+    <path d="M332 360H390Q408 360 408 378V477Q408 495 424 495"/>
+    <path d="M728 285H774Q790 285 790 301V356Q790 372 816 372"/>
+    <path d="M728 495H774Q790 495 790 479V426Q790 410 816 410"/>
+    <path d="M1106 389H1196"/>
+  </g>
+
+  <g fill="none" stroke="#72776b" stroke-width="2" stroke-linecap="round" marker-end="url(#arrowMuted)">
+    <path d="M1361 532V620Q1361 638 1343 638H425Q407 638 407 656V686"/>
+    <path d="M710 638V686"/>
+    <path d="M997 638V686"/>
+    <path d="M1283 638V686"/>
+  </g>
+
+  <path d="M997 798V836H964Q946 836 946 818V514" fill="none" stroke="#ff718a" stroke-width="2" stroke-dasharray="7 8" marker-end="url(#arrowMuted)"/>
+  <text x="1015" y="850" fill="#ff8da0" font-family="Inter, ui-sans-serif, system-ui, sans-serif" font-size="14" font-weight="700" letter-spacing="1.2">FIX → RECOMPOSE → HEAR THE WARNING DISAPPEAR</text>
+</svg>

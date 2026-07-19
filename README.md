@@ -14,7 +14,7 @@ CodeConcerto is an AI-assisted code-review studio that turns program structure i
 [![Model Context Protocol](https://img.shields.io/badge/MCP-5_tools-080907?style=flat-square)](https://modelcontextprotocol.io/)
 [![Tone.js](https://img.shields.io/badge/Tone.js-Sampled_audio-080907?style=flat-square)](https://tonejs.github.io/)
 
-[90-second judge walkthrough](#90-second-judge-walkthrough) · [How it works](#how-it-works) · [Run locally](#quick-start) · [MCP tools](#mcp-integration)
+[Product tour](#product-tour) · [90-second judge walkthrough](#90-second-judge-walkthrough) · [How it works](#how-it-works) · [Run locally](#quick-start) · [MCP tools](#mcp-integration)
 
 </div>
 
@@ -50,6 +50,31 @@ After starting the app, use this path to see the complete product story:
 
 No API key is required for the included demonstration, structural composition, visualization, Diff Mode, MIDI export, or deterministic JavaScript/TypeScript findings.
 
+## Product tour
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="./public/assets/readme/studio-overview.webp" alt="CodeConcerto composition studio with source input and a synchronized piano-roll score" width="100%" />
+      <br />
+      <strong>Compose and inspect</strong><br />
+      Paste real source, choose a musical style, and watch every generated voice move through the synchronized score.
+    </td>
+    <td width="50%" valign="top">
+      <img src="./public/assets/readme/diff-mode.webp" alt="CodeConcerto Diff Mode comparing before and after code with musical added and deleted tracks" width="100%" />
+      <br />
+      <strong>Hear a code review</strong><br />
+      Diff Mode gives additions a bright ascending voice while deletions fall into a darker register.
+    </td>
+  </tr>
+</table>
+
+<p align="center">
+  <img src="./public/assets/readme/code-review-and-fix.webp" alt="CodeConcerto Code Review and Fix panel showing a line-specific async bug, its musical meaning, and a suggested resolution" width="100%" />
+  <br />
+  <strong>Hear the bug. Read the cause. Apply the fix. Replay the resolution.</strong>
+</p>
+
 ## What makes it different
 
 | Capability | What CodeConcerto does |
@@ -65,6 +90,10 @@ No API key is required for the included demonstration, structural composition, v
 
 ## Code-to-score mapping
 
+<p align="center">
+  <img src="./public/assets/readme/code-to-score.svg" alt="Diagram mapping functions, loops, variables, branches, comments, and verified semantic breaks to musical tracks" width="100%" />
+</p>
+
 | Program signal | Musical voice | Meaning |
 | --- | --- | --- |
 | Functions and calls | Melody | Declarations climb, calls answer, and returns resolve. |
@@ -78,21 +107,9 @@ No API key is required for the included demonstration, structural composition, v
 
 ## How it works
 
-```mermaid
-flowchart LR
-    A["Source code or Git diff"] --> B["AST and lexical-scope analysis"]
-    A --> C["OpenAI semantic review"]
-    B --> D["Merged, verified findings"]
-    C --> D
-    D --> E["Deterministic composition engine"]
-    E --> F["Sampled Tone.js performance"]
-    E --> G["Synchronized piano roll"]
-    E --> H["Multi-track MIDI export"]
-    D --> I["Minimal suggested patch"]
-    I --> E
-    J["MCP clients"] --> B
-    J --> E
-```
+<p align="center">
+  <img src="./public/assets/readme/architecture.svg" alt="CodeConcerto architecture from source analysis and OpenAI review through deterministic composition, browser audio, synchronized visualization, MIDI, MCP tools, and the fix-and-replay loop" width="100%" />
+</p>
 
 ### 1. Deterministic structural analysis
 

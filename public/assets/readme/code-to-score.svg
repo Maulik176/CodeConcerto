@@ -1,0 +1,66 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="620" viewBox="0 0 1600 620" role="img" aria-labelledby="title desc">
+  <title id="title">Code-to-score mapping in CodeConcerto</title>
+  <desc id="desc">Functions map to melody, loops map to rhythm, variables map to bass, branches map to harmony, comments map to ambience, and verified bugs add a localized glitch track.</desc>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#11130f"/><stop offset="1" stop-color="#080a08"/></linearGradient>
+    <linearGradient id="signal" x1="0" y1="0" x2="1" y2="0"><stop stop-color="#dfff3f"/><stop offset="1" stop-color="#6dffb8"/></linearGradient>
+    <pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse"><path d="M40 0H0V40" fill="none" stroke="#dfff3f" stroke-opacity="0.035"/></pattern>
+    <marker id="arrow" viewBox="0 0 12 12" refX="10" refY="6" markerWidth="8" markerHeight="8" orient="auto"><path d="M1 1l9 5-9 5z" fill="#dfff3f"/></marker>
+  </defs>
+  <rect width="1600" height="620" rx="38" fill="url(#bg)"/>
+  <rect x="1" y="1" width="1598" height="618" rx="37" fill="none" stroke="#353a30" stroke-width="2"/>
+  <rect width="1600" height="620" rx="38" fill="url(#grid)"/>
+
+  <g font-family="Inter, ui-sans-serif, system-ui, sans-serif">
+    <text x="64" y="66" fill="#dfff3f" font-size="17" font-weight="800" letter-spacing="3">CODE → SCORE</text>
+    <text x="64" y="112" fill="#f4f5ed" font-size="34" font-weight="730">Every program signal gets a musical job.</text>
+
+    <rect x="64" y="160" width="390" height="388" rx="24" fill="#10130f" stroke="#444a3d"/>
+    <circle cx="96" cy="190" r="6" fill="#ff718a"/><circle cx="118" cy="190" r="6" fill="#ffd56a"/><circle cx="140" cy="190" r="6" fill="#6dffb8"/>
+    <text x="174" y="197" fill="#8f9588" font-size="15">checkout.ts</text>
+    <g fill="#747a6f" font-size="16" font-family="ui-monospace, SFMono-Regular, Menlo, monospace">
+      <text x="96" y="250">1</text><text x="129" y="250" fill="#dfff3f">async function</text><text x="278" y="250" fill="#f4f5ed">checkout(order) {</text>
+      <text x="96" y="292">2</text><text x="156" y="292" fill="#9b87ff">let</text><text x="188" y="292" fill="#f4f5ed">total = 0;</text>
+      <text x="96" y="334">3</text><text x="156" y="334" fill="#71e4ff">for</text><text x="195" y="334" fill="#f4f5ed">(item of order) {</text>
+      <text x="96" y="376">4</text><text x="182" y="376" fill="#f4f5ed">total += item.price;</text>
+      <text x="96" y="418">5</text><text x="156" y="418" fill="#ff718a">if</text><text x="184" y="418" fill="#f4f5ed">(!total) throw Error;</text>
+      <text x="96" y="460">6</text><text x="156" y="460" fill="#f4f5ed">return charge(total);</text>
+      <text x="96" y="502">7</text><text x="129" y="502" fill="#f4f5ed">}</text>
+    </g>
+
+    <path d="M454 354H528" stroke="#dfff3f" stroke-width="3" marker-end="url(#arrow)"/>
+    <text x="478" y="337" fill="#8f9588" font-size="13" letter-spacing="1">MAP</text>
+
+    <g>
+      <rect x="554" y="158" width="446" height="106" rx="22" fill="#131611" stroke="#4a5042"/>
+      <text x="582" y="190" fill="#71e4ff" font-size="14" font-weight="800" letter-spacing="1.5">MELODY</text>
+      <text x="582" y="224" fill="#f4f5ed" font-size="23" font-weight="700">Functions + calls</text>
+      <g fill="#71e4ff"><rect x="824" y="216" width="24" height="9" rx="4"/><rect x="858" y="204" width="24" height="9" rx="4"/><rect x="892" y="192" width="24" height="9" rx="4"/><rect x="938" y="215" width="24" height="9" rx="4"/></g>
+
+      <rect x="554" y="282" width="446" height="106" rx="22" fill="#131611" stroke="#4a5042"/>
+      <text x="582" y="314" fill="#dfff3f" font-size="14" font-weight="800" letter-spacing="1.5">RHYTHM</text>
+      <text x="582" y="348" fill="#f4f5ed" font-size="23" font-weight="700">Loops + operators</text>
+      <g fill="#dfff3f"><circle cx="832" cy="340" r="8"/><circle cx="870" cy="340" r="8"/><circle cx="908" cy="340" r="8"/><circle cx="946" cy="340" r="8"/></g>
+
+      <rect x="554" y="406" width="446" height="106" rx="22" fill="#131611" stroke="#4a5042"/>
+      <text x="582" y="438" fill="#9b87ff" font-size="14" font-weight="800" letter-spacing="1.5">BASS</text>
+      <text x="582" y="472" fill="#f4f5ed" font-size="23" font-weight="700">Variables + data</text>
+      <g fill="#9b87ff"><rect x="820" y="463" width="45" height="11" rx="5"/><rect x="881" y="463" width="28" height="11" rx="5"/><rect x="926" y="463" width="45" height="11" rx="5"/></g>
+
+      <rect x="1022" y="158" width="514" height="106" rx="22" fill="#131611" stroke="#4a5042"/>
+      <text x="1050" y="190" fill="#6dffb8" font-size="14" font-weight="800" letter-spacing="1.5">HARMONY</text>
+      <text x="1050" y="224" fill="#f4f5ed" font-size="23" font-weight="700">Branches + decisions</text>
+      <g stroke="#6dffb8" stroke-width="4" fill="none"><path d="M1340 222h38l24-20 24 20h60"/><path d="M1402 202v40" opacity=".45"/></g>
+
+      <rect x="1022" y="282" width="514" height="106" rx="22" fill="#131611" stroke="#4a5042"/>
+      <text x="1050" y="314" fill="#b7bcae" font-size="14" font-weight="800" letter-spacing="1.5">AMBIENCE</text>
+      <text x="1050" y="348" fill="#f4f5ed" font-size="23" font-weight="700">Comments + structure</text>
+      <path d="M1336 340c28-30 52 30 80 0s52 30 86 0" fill="none" stroke="#b7bcae" stroke-width="4" opacity=".7"/>
+
+      <rect x="1022" y="406" width="514" height="106" rx="22" fill="#1c1314" stroke="#ff718a" stroke-width="2"/>
+      <text x="1050" y="438" fill="#ff718a" font-size="14" font-weight="800" letter-spacing="1.5">GLITCH TRACK</text>
+      <text x="1050" y="472" fill="#f4f5ed" font-size="23" font-weight="700">Verified semantic breaks</text>
+      <path d="M1352 459l18 16 18-30 18 40 18-28 18 17 18-33 25 35" fill="none" stroke="#ff718a" stroke-width="4"/>
+    </g>
+  </g>
+</svg>
