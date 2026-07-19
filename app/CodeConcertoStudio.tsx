@@ -790,7 +790,11 @@ export default function CodeConcertoStudio() {
         <div className="hero-copy">
           <h1>
             <span className="hero-line"><span className="hero-line-inner">Every line of code</span></span>
-            <span className="hero-line"><span className="hero-line-inner">can become <span className="hero-inline-image" aria-hidden="true" /> music.</span></span>
+            <span className="hero-line">
+              <span className="hero-line-inner">
+                can become music<span className="hero-music-mark" aria-hidden="true"><MusicNotes weight="fill" /></span>.
+              </span>
+            </span>
           </h1>
           <p>CodeConcerto turns program structure into a playable score. Functions rise, loops pulse, branches shift harmony, and verified bugs interrupt the arrangement exactly where the logic breaks.</p>
           <div className="hero-actions">
