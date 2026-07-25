@@ -1,12 +1,16 @@
-import type { MusicComposition, MusicNote, MusicStyle } from "./music";
+import { isTrackAudible, type MusicComposition, type MusicNote, type MusicStyle, type PlaybackOptions } from "./music.ts";
 
 type DisposableNode = { dispose: () => unknown };
 
 export type RealisticAudioSession = {
   startDelayMs: number;
+  /** Where in the composition this session was scheduled to begin. */
+  offset: number;
   stop: () => void;
   pause: () => Promise<void>;
   resume: () => Promise<void>;
+  /** Live master trim, applied without rescheduling the performance. */
+  setMasterVolume: (value: number) => void;
   dispose: () => void;
 };
 
@@ -170,9 +174,15 @@ function withTimeout<T>(promise: Promise<T>, milliseconds: number) {
   });
 }
 
-export async function playRealisticComposition(composition: MusicComposition): Promise<RealisticAudioSession> {
+export async function playRealisticComposition(
+  composition: MusicComposition,
+  options: PlaybackOptions = {},
+): Promise<RealisticAudioSession> {
   const Tone = await import("tone");
   await Tone.start();
+
+  const offset = Math.max(0, Math.min(options.offset || 0, composition.duration));
+  const mixer = options.mixer;
 
   const profile = STYLE_PROFILES[composition.style];
   const nodes: DisposableNode[] = [];
@@ -183,7 +193,8 @@ export async function playRealisticComposition(composition: MusicComposition): P
     attack: 0.006,
     release: 0.24,
   }).connect(limiter);
-  const master = new Tone.Gain(Tone.dbToGain(-3.5)).connect(compressor);
+  const masterTrim = Tone.dbToGain(-3.5);
+  const master = new Tone.Gain(masterTrim * Math.max(0, options.mixer?.master ?? 1)).connect(compressor);
   const reverb = new Tone.Reverb({
     decay: profile.roomDecay,
     preDelay: profile.preDelay,
@@ -324,7 +335,6 @@ export async function playRealisticComposition(composition: MusicComposition): P
 
   const startDelayMs = 145;
   const startAt = Tone.now() + startDelayMs / 1000;
-  let percussionIndex = 0;
   const glitchNotes = composition.events.filter((note) => note.track === "dissonance");
   const glitchWindows = [...new Set(glitchNotes.map((note) => note.line))].map((line) => {
     const lineNotes = glitchNotes.filter((note) => note.line === line);
@@ -335,22 +345,41 @@ export async function playRealisticComposition(composition: MusicComposition): P
   });
   const tapeOscillators: InstanceType<typeof Tone.Oscillator>[] = [];
 
+  /*
+   * The drum pattern is derived from the note's position in the *whole* composition, not
+   * from the order it happens to be scheduled in. Without this, seeking into the middle of
+   * a track — or muting a lane — would rotate the kick/snare pattern and the groove would
+   * change depending on where you pressed play.
+   */
+  const drumPlan = new Map<string, { drum: "kick" | "snare" | "hihat"; insideGlitch: boolean } | null>();
+  let percussionIndex = 0;
+  for (const note of composition.events) {
+    if (note.track !== "percussion") continue;
+    const insideGlitch = glitchWindows.some((window) => note.time >= window.start && note.time <= window.end);
+    if (insideGlitch && percussionIndex % 3 !== 1) {
+      drumPlan.set(note.id, null);
+    } else {
+      drumPlan.set(note.id, {
+        drum: percussionIndex % 4 === 0 ? "kick" : percussionIndex % 4 === 2 ? "snare" : "hihat",
+        insideGlitch,
+      });
+    }
+    percussionIndex += 1;
+  }
+
   composition.events.forEach((note) => {
+    if (!isTrackAudible(note.track, mixer)) return;
     const performance = humanizeNote(note, composition.style, composition.tempo);
-    const start = startAt + performance.time;
+    if (performance.time + performance.duration <= offset) return;
+    const start = startAt + Math.max(0, performance.time - offset);
     const pitch = midiToNote(note.midi);
 
     if (note.track === "percussion") {
-      const insideGlitch = glitchWindows.some((window) => note.time >= window.start && note.time <= window.end);
-      if (insideGlitch && percussionIndex % 3 !== 1) {
-        percussionIndex += 1;
-        return;
-      }
-      const drum = percussionIndex % 4 === 0 ? "kick" : percussionIndex % 4 === 2 ? "snare" : "hihat";
-      const player = drums.player(drum);
-      player.volume.setValueAtTime(Tone.gainToDb(Math.max(0.18, performance.velocity * (insideGlitch ? 0.48 : 1))), start);
+      const plan = drumPlan.get(note.id);
+      if (!plan) return;
+      const player = drums.player(plan.drum);
+      player.volume.setValueAtTime(Tone.gainToDb(Math.max(0.18, performance.velocity * (plan.insideGlitch ? 0.48 : 1))), start);
       player.start(start);
-      percussionIndex += 1;
       return;
     }
 
@@ -400,12 +429,17 @@ export async function playRealisticComposition(composition: MusicComposition): P
 
   return {
     startDelayMs,
+    offset,
     stop,
     pause: async () => {
       if (!disposed && rawContext.state === "running") await rawContext.suspend();
     },
     resume: async () => {
       if (!disposed && rawContext.state === "suspended") await rawContext.resume();
+    },
+    setMasterVolume: (value: number) => {
+      if (disposed) return;
+      master.gain.rampTo(masterTrim * Math.max(0, value), 0.05);
     },
     dispose: () => {
       if (disposed) return;

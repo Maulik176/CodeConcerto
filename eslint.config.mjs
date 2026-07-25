@@ -12,6 +12,8 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Superseded duplicates parked out of the way; not part of the project.
+    "attic/**",
   ]),
 ]);
 

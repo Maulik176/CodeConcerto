@@ -33,8 +33,7 @@
   ],
   "exclude": [
     "node_modules",
-    "app/* 2.tsx",
-    "tests/* 2.mjs",
+    "attic",
     ".next/**/* 2.ts",
     "db",
     "worker",

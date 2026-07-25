@@ -2,8 +2,9 @@ import { parse } from "@babel/parser";
 import traverseModule from "@babel/traverse";
 import * as t from "@babel/types";
 import type { NodePath } from "@babel/traverse";
-import type { Finding, ReviewResult, Severity } from "./concerto.ts";
+import { isAdvisory, type Finding, type ReviewResult, type Severity } from "./concerto.ts";
 import { detectLanguage } from "./music.ts";
+import { analyzeProgramStructure, detectSemanticIssues } from "./analysis.ts";
 
 const traverseAst = (typeof traverseModule === "function"
   ? traverseModule
@@ -152,21 +153,60 @@ export function analyzeJavaScriptScopes(code: string): Finding[] {
 
 const severityWeight: Record<Severity, number> = { critical: 42, high: 31, medium: 19, low: 9 };
 
+const linesOf = (finding: Finding) => (finding.lines?.length ? finding.lines : [finding.line]);
+
+/** The already-anchored finding this candidate duplicates, if any. */
+function collidesWith(candidate: Finding, existing: Finding[]) {
+  const candidateLines = new Set(linesOf(candidate));
+  return existing.find((finding) =>
+    finding.id === candidate.id || linesOf(finding).some((line) => candidateLines.has(line)));
+}
+
 export function augmentReviewWithStaticAnalysis(review: ReviewResult, code: string): ReviewResult {
-  const staticFindings = analyzeJavaScriptScopes(code);
-  const nonScopeFindings = review.findings.filter((finding) => !finding.id.startsWith("unresolved-reference-") && !finding.id.startsWith("syntax-error-"));
-  const findings = [...nonScopeFindings, ...staticFindings].slice(0, 12);
-  const riskScore = Math.min(100, 4 + findings.reduce((total, finding) => total + severityWeight[finding.severity], 0));
-  const isClean = findings.length === 0;
+  const scopeFindings = analyzeJavaScriptScopes(code);
+  const nonScopeFindings = review.findings.filter((finding) =>
+    !finding.id.startsWith("unresolved-reference-") && !finding.id.startsWith("syntax-error-"));
+
+  // Scope and pattern findings are the most specific and often carry a concrete patch,
+  // so they win any collision with the broader semantic pass.
+  const anchored = [...nonScopeFindings, ...scopeFindings].map((finding) => ({ ...finding }));
+  const structure = analyzeProgramStructure(code);
+  const semantic = detectSemanticIssues(code, structure);
+
+  const findings = [...anchored];
+  const advisories: Finding[] = [];
+  for (const candidate of semantic) {
+    if (isAdvisory(candidate)) {
+      if (!advisories.some((finding) => finding.id === candidate.id)) advisories.push(candidate);
+      continue;
+    }
+    const collision = collidesWith(candidate, findings);
+    if (collision) {
+      // Keep the specific finding, but inherit the classification the AST pass worked out.
+      collision.category = collision.category || candidate.category;
+      collision.functionName = collision.functionName || candidate.functionName;
+      continue;
+    }
+    findings.push(candidate);
+  }
+
+  const sonified = findings.slice(0, 12);
+  const riskScore = Math.min(100, 4 + sonified.reduce((total, finding) => total + severityWeight[finding.severity], 0));
+  const isClean = sonified.length === 0;
 
   return {
     ...review,
     summary: isClean
       ? "The program’s control flow and references resolve cleanly."
-      : `${findings.length} semantic ${findings.length === 1 ? "break disturbs" : "breaks disturb"} the intended control flow.`,
+      : `${sonified.length} semantic ${sonified.length === 1 ? "break disturbs" : "breaks disturb"} the intended control flow.`,
     riskScore,
+    complexity: structure
+      ? Math.max(8, Math.min(100, Math.round(structure.cyclomatic * 4.2 + structure.maxDepth * 5 + structure.codeLines * 0.55)))
+      : review.complexity,
     key: isClean ? review.key : "D minor",
-    findings,
+    findings: sonified,
+    advisories: advisories.slice(0, 12),
+    structure: structure || undefined,
     musicalNarrative: isClean
       ? "The program’s musical phrases resolve without a semantic warning track."
       : "The composition follows the program while a playful, syncopated glitch marks each statically verified break at its source line.",

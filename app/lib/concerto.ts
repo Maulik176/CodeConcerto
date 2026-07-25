@@ -1,5 +1,8 @@
 export type Severity = "critical" | "high" | "medium" | "low";
 
+/** Why a finding matters. Drives ordering, colour, and the instrument that voices it. */
+export type FindingCategory = "correctness" | "security" | "performance" | "maintainability" | "style";
+
 export type Finding = {
   id: string;
   title: string;
@@ -9,6 +12,58 @@ export type Finding = {
   explanation: string;
   suggestion: string;
   musicalCue: string;
+  category?: FindingCategory;
+  /** Name of the enclosing function, when the analyzer could resolve one. */
+  functionName?: string;
+};
+
+/** A single callable unit resolved from the source: function, method, or arrow. */
+export type FunctionUnit = {
+  id: string;
+  name: string;
+  kind: "function" | "method" | "arrow" | "constructor";
+  startLine: number;
+  endLine: number;
+  params: number;
+  isAsync: boolean;
+  isExported: boolean;
+  /** McCabe cyclomatic complexity: 1 + every independent branch. */
+  cyclomatic: number;
+  /** Deepest block nesting inside the body. */
+  depth: number;
+  /** Meaningful (non-blank, non-comment) lines of code. */
+  loc: number;
+  /** Callee names in source order, used to quote motifs at call sites. */
+  calls: string[];
+  recursive: boolean;
+};
+
+export type ClassUnit = {
+  name: string;
+  startLine: number;
+  endLine: number;
+  methods: number;
+};
+
+export type ProgramStructure = {
+  language: string;
+  totalLines: number;
+  codeLines: number;
+  commentLines: number;
+  functions: FunctionUnit[];
+  classes: ClassUnit[];
+  imports: string[];
+  exports: string[];
+  /** Whole-program cyclomatic complexity. */
+  cyclomatic: number;
+  maxDepth: number;
+  /** 0–100, higher is more maintainable. */
+  maintainability: number;
+  callGraph: Record<string, string[]>;
+  /** Functions nothing else in the file calls — where the arrangement starts. */
+  entryPoints: string[];
+  /** Whether the structure came from a real parse or the fast heuristic pass. */
+  origin: "ast" | "heuristic";
 };
 
 export type ReviewResult = {
@@ -17,11 +72,28 @@ export type ReviewResult = {
   complexity: number;
   key: string;
   tempo: number;
+  /** Issues that bend the music: correctness, security, and performance. */
   findings: Finding[];
+  /**
+   * Code-health notes — maintainability and style. Shown in the review panel but
+   * deliberately kept out of the arrangement, so a stray `var` never wrecks the song.
+   */
+  advisories?: Finding[];
   patchedCode: string;
   musicalNarrative: string;
   source: "openai" | "local";
+  structure?: ProgramStructure;
 };
+
+/** Findings in these categories are advisory: reported, but never sonified. */
+export const ADVISORY_CATEGORIES: ReadonlySet<FindingCategory> = new Set<FindingCategory>([
+  "maintainability",
+  "style",
+]);
+
+export function isAdvisory(finding: Finding) {
+  return Boolean(finding.category && ADVISORY_CATEGORIES.has(finding.category));
+}
 
 export const SAMPLE_BUGGY = `type Order = {
   id: string;
@@ -115,17 +187,29 @@ export function analyzeLocally(code: string): ReviewResult {
     });
   }
 
-  if (/[^=]==[^=]/.test(code)) {
+  // `value == null` is the deliberate nullish check, so it is neither reported nor rewritten.
+  const NULLISH_COMPARISON = /[=!]=\s*(?:null|undefined)\b|\b(?:null|undefined)\s*[=!]=/;
+  const coerciveLines = lines
+    .map((line, index) => ({ line, number: index + 1 }))
+    .filter(({ line }) => /[^=!<>]==[^=]/.test(line) && !NULLISH_COMPARISON.test(line));
+
+  if (coerciveLines.length) {
     findings.push({
       id: "coercive-equality",
       title: "Coercive equality changes the comparison",
       severity: "low",
-      line: lineOf(code, "=="),
+      category: "correctness",
+      line: coerciveLines[0].number,
+      lines: coerciveLines.map(({ number }) => number),
       explanation: "Loose equality can coerce values and make control flow disagree with the apparent types.",
       suggestion: "Use strict equality unless coercion is deliberate and documented.",
       musicalCue: "A microtonal glitch pulse nudges the uncertain branch off-beat.",
     });
-    patchedCode = patchedCode.replace(/([^=])==([^=])/g, "$1===$2");
+    const coerciveNumbers = new Set(coerciveLines.map(({ number }) => number));
+    patchedCode = patchedCode
+      .split("\n")
+      .map((line, index) => (coerciveNumbers.has(index + 1) ? line.replace(/([^=!<>])==([^=])/g, "$1===$2") : line))
+      .join("\n");
   }
 
   const riskScore = Math.min(

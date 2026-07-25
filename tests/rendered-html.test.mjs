@@ -79,6 +79,34 @@ test("keeps the full detected-bug message visible", async () => {
   assert.doesNotMatch(bugMessageRule, /overflow:\s*hidden|text-overflow:\s*ellipsis|white-space:\s*nowrap/);
 });
 
+test("keeps the editor gutter, highlight layer and textarea on identical metrics", async () => {
+  const css = await readFile(new URL("../app/globals.css", import.meta.url), "utf8");
+  const rule = (selector) => css.match(new RegExp(`${selector.replace(/[.*+?^${}()|[\\]\\\\]/g, "\\$&")}\\s*\\{([^}]*)\\}`))?.[1] ?? "";
+
+  const gutter = rule(".editor-line-numbers span");
+  const layers = rule(".code-highlight, .code-editor-surface textarea");
+  const codeLine = rule(".code-highlight code");
+
+  // A one-pixel disagreement here drifts the caret away from the glyphs under it.
+  for (const [name, declarations] of [["gutter", gutter], ["layers", layers], ["code line", codeLine]]) {
+    assert.match(declarations, /line-height:\s*21px/, `${name} must sit on the 21px grid`);
+  }
+  assert.match(gutter, /height:\s*21px/);
+  assert.match(codeLine, /height:\s*21px/);
+  assert.match(layers, /font-size:\s*11\.5px/);
+  assert.match(layers, /font-family:\s*var\(--font-mono\)/);
+
+  /*
+   * The `font:` shorthand must not be used on these rules. --font-mono expands to a list
+   * containing var(--font-geist-mono); a nested var() inside the shorthand makes the whole
+   * declaration invalid at computed-value time, silently dropping font-size and
+   * line-height back to inherited/normal and desynchronising the gutter from the code.
+   */
+  for (const [name, declarations] of [["gutter", gutter], ["layers", layers]]) {
+    assert.doesNotMatch(declarations, /(^|;)\s*font:/, `${name} must declare font longhands, not the shorthand`);
+  }
+});
+
 test("keeps the canonical bug cue actionable and focused on the async race", () => {
   const review = augmentReviewWithStaticAnalysis(analyzeLocally(SAMPLE_BUGGY), SAMPLE_BUGGY);
 

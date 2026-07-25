@@ -56,3 +56,4 @@ next-env.d.ts
 /app/layout 2.tsx
 /app/page 2.tsx
 /tests/rendered-html.test 2.mjs
+attic/

@@ -104,14 +104,19 @@ No API key is required for the included demonstration, structural composition, v
 
 | Program signal | Musical voice | Meaning |
 | --- | --- | --- |
-| Functions and calls | Melody | Declarations climb, calls answer, and returns resolve. |
+| Each function | Its own theme | A motif derived from the function's name — so the same function always sounds like itself. |
+| Call sites | Theme quotation | Calling a function quotes its motif, making the call graph audible. |
+| Recursion | Theme an octave up | A self-call restates the motif in a higher register. |
+| Cyclomatic complexity | Dynamics | Denser functions play higher and louder. |
 | Loops and operators | Rhythm | Repeated work becomes pulse and percussion. |
-| Variables and data | Bass | State and data flow establish the foundation. |
-| Branches and conditionals | Harmony | Decisions change the chord beneath the melody. |
+| Variables and data | Bass | The bass walks the current chord, so data supports the harmony. |
+| Branches and conditionals | Harmony | Decisions move the arrangement to the next chord in the progression. |
 | Comments and structure | Ambient layer | Context and program shape create the musical bed. |
 | Verified semantic breaks | Glitch track | The beat stumbles at the affected source line using detuned, bitcrushed cues. |
 | Added diff lines | Ascending voice | New code moves upward and brightens. |
 | Deleted diff lines | Descending voice | Removed code falls into a darker register. |
+
+Harmony follows a real progression per mode — I–V–vi–IV in major, i–VI–III–VII in minor, i–IV–i–VII in dorian — rather than restating one chord under every branch. Melodic notes on strong beats snap to the tones of the chord underneath them.
 
 ## How it works
 
@@ -121,7 +126,15 @@ No API key is required for the included demonstration, structural composition, v
 
 ### 1. Deterministic structural analysis
 
-`@babel/parser` and `@babel/traverse` build an AST for JavaScript and TypeScript, resolve lexical bindings, identify unresolved reads and assignments, respect nested scope, and report syntax failures. Repeated unresolved identifiers are grouped as one finding while every affected source line receives its own musical cue.
+`@babel/parser` and `@babel/traverse` build an AST for JavaScript and TypeScript, then two passes run over it:
+
+**Program structure** (`app/lib/analysis.ts`) resolves every callable — functions, methods, arrows — with its span, parameters, async-ness, export status, per-function McCabe cyclomatic complexity, nesting depth, and the names it calls. From those calls it builds a call graph, marks recursion, identifies entry points, and scores the file on the standard maintainability index. The composer turns that structure into motifs, sections, and dynamics.
+
+**Semantic detectors** find what scope resolution alone cannot: floating promises (grouped into one finding per function, carrying every affected line), sequential `await` inside a loop, unreachable statements, assignment used as a condition, `eval` and `new Function`, empty catch blocks, coercive equality that is *not* the deliberate `== null` idiom, unused function-scoped bindings, `var`, and complexity, nesting, and length smells.
+
+Findings are split by consequence. Correctness, security, and performance issues bend the music. Maintainability and style notes are returned as **advisories** — reported in the studio's code-health panel, deliberately never sonified, so a stray `var` cannot wreck the song. Scope and pattern findings that carry a concrete patch win any collision with the broader semantic pass, so one root cause is never reported twice.
+
+The browser cannot afford to ship Babel, so `app/lib/structure-lite.ts` reproduces the same `ProgramStructure` shape from a single dependency-free scan. It arranges a score the instant you paste code, handles indentation-delimited languages Babel cannot parse at all (Python, Go, Rust, Java), and a test asserts it agrees with the AST pass on shared input.
 
 ### 2. OpenAI semantic review
 
@@ -131,7 +144,7 @@ AI findings are merged with deterministic findings. The deterministic layer rema
 
 ### 3. Deterministic composition
 
-The composition engine maps language, source structure, nesting, complexity, and findings into notes, tracks, key, scale, tempo, velocity, and duration. The same input and style produce the same score, making demonstrations and tests reproducible.
+The composition engine maps language, program structure, nesting, complexity, and findings into notes, tracks, key, scale, tempo, velocity, and duration. Every function receives a motif derived from its name, stated at its declaration and quoted at each call site; the harmony walks a real chord progression; melody snaps to chord tones on strong beats. The same input and style produce the same score, making demonstrations and tests reproducible.
 
 ### 4. Production-minded browser audio
 
@@ -144,11 +157,19 @@ The repaired source is recomposed immediately so the listener hears the semantic
 ## Feature set
 
 - Real-time code-to-music composition with five musical styles: 🎻 Classical, 🎹 Electronic, 🌊 Ambient, 🎷 Jazz, and 🎸 Rock
-- AST-based JavaScript and TypeScript scope analysis
+- Per-function motifs, call-site theme quotation, and audible recursion
+- Modal chord progressions with chord-tone snapping instead of a static triad
+- AST-based structure: per-function cyclomatic complexity, nesting, call graph, entry points, and a maintainability index
+- Twelve semantic detectors beyond scope resolution, split into sonified findings and non-sonified code-health advisories
+- Dependency-free structural fallback that also covers Python, Go, Rust, and Java
 - OpenAI semantic review with strict structured output
 - Exact line-level glitch cues for verified findings
 - Sampled piano and drum playback with genre-aware processing
+- Syntax-highlighted editor with severity markers in the gutter that jump to the finding
+- Scrubbable timeline, click-to-seek on the score, and per-track mute, solo, and master level
 - True pause and resume across audio, visualization, source highlighting, and findings
+- Keyboard transport — space, ⌘/Ctrl+Enter, S, ←/→, E, M, ?
+- Drag-and-drop or open a source file straight into the studio
 - One-click fix and automatic resolved playback
 - Git-style Diff Mode with distinct addition and deletion voices
 - Multi-track MIDI export
@@ -250,23 +271,33 @@ npm run test:mcp
 
 | Path | Responsibility |
 | --- | --- |
-| [`app/CodeConcertoStudio.tsx`](./app/CodeConcertoStudio.tsx) | Interactive studio, transport controls, synchronized visualization, and fallback audio. |
+| [`app/CodeConcertoStudio.tsx`](./app/CodeConcertoStudio.tsx) | Interactive studio, transport, mixer, synchronized visualization, and fallback audio. |
 | [`app/api/analyze/route.ts`](./app/api/analyze/route.ts) | OpenAI Responses API integration and deterministic fallback. |
-| [`app/lib/static-analysis.ts`](./app/lib/static-analysis.ts) | AST parsing, lexical-scope resolution, and deterministic findings. |
-| [`app/lib/music.ts`](./app/lib/music.ts) | Structural composition, diff composition, glitch events, and MIDI generation. |
-| [`app/lib/realistic-audio.ts`](./app/lib/realistic-audio.ts) | Sampled Tone.js performance, humanization, and effect routing. |
+| [`app/lib/analysis.ts`](./app/lib/analysis.ts) | Program structure, call graph, complexity, and the semantic detectors. |
+| [`app/lib/static-analysis.ts`](./app/lib/static-analysis.ts) | Lexical-scope resolution and the merge that turns every pass into one review. |
+| [`app/lib/structure-lite.ts`](./app/lib/structure-lite.ts) | Dependency-free structural scan for the browser and for non-JS languages. |
+| [`app/lib/maintainability.ts`](./app/lib/maintainability.ts) | The maintainability index, shared by both structural passes. |
+| [`app/lib/language.ts`](./app/lib/language.ts) | Language detection and each language's tonal signature. |
+| [`app/lib/music.ts`](./app/lib/music.ts) | Motifs, progressions, sections, diff composition, glitch events, and MIDI generation. |
+| [`app/lib/realistic-audio.ts`](./app/lib/realistic-audio.ts) | Sampled Tone.js performance, humanization, seek, mixing, and effect routing. |
+| [`app/lib/highlight.ts`](./app/lib/highlight.ts) | The editor's dependency-free syntax highlighter. |
 | [`mcp/server.mjs`](./mcp/server.mjs) | Five MCP tools exposed over stdio. |
-| [`tests/rendered-html.test.mjs`](./tests/rendered-html.test.mjs) | Render, analysis, composition, asset, and regression tests. |
+| [`tests/analysis.test.mjs`](./tests/analysis.test.mjs) | Structure, detectors, advisory split, and highlighter tests. |
+| [`tests/composition.test.mjs`](./tests/composition.test.mjs) | Motif, progression, section, mixer, and MIDI tests. |
+| [`tests/rendered-html.test.mjs`](./tests/rendered-html.test.mjs) | Server rendering, asset, and end-to-end regression tests. |
 
 ## Validation
 
 ```bash
 npm run lint
-npm test
+npm run test:unit   # analysis + composition; no build required
+npm test            # builds, then runs the whole suite including server rendering
 npm run test:mcp
 ```
 
-The test suite covers server rendering, optimized local illustration assets, deterministic fallback review, lexical scope, repeated unresolved identifiers, synchronized glitch composition, humanization, Diff Mode behavior, MIDI validity, and MCP tool discovery.
+`test:unit` imports the libraries directly and runs in about a second, so it is the fast loop while working on analysis or the composer. `npm test` builds the worker bundle first and adds the server-rendering suite on top.
+
+The suite covers program structure and its agreement with the dependency-free fallback, every semantic detector, the sonified-versus-advisory split, maintainability scoring, malformed input, highlighter escaping, motif stability, chord progressions, section timing, pitch validity across all five styles, mute and solo semantics, MIDI file structure, server rendering, optimized local illustration assets, lexical scope, repeated unresolved identifiers, synchronized glitch composition, humanization, Diff Mode behavior, and MCP tool discovery.
 
 ## Current boundaries
 

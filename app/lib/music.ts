@@ -1,4 +1,8 @@
-import type { Finding, ReviewResult } from "./concerto";
+import type { Finding, FunctionUnit, ProgramStructure, ReviewResult } from "./concerto.ts";
+import { deriveLightStructure } from "./structure-lite.ts";
+
+export { detectLanguage, getLanguageSignature } from "./language.ts";
+import { detectLanguage, getLanguageSignature } from "./language.ts";
 
 export type MusicStyle = "classical" | "electronic" | "ambient" | "jazz" | "rock";
 export type TrackKind = "melody" | "bass" | "harmony" | "percussion" | "ambient" | "dissonance" | "addition" | "deletion";
@@ -44,6 +48,19 @@ export type MusicTrack = {
   notes: MusicNote[];
 };
 
+/** One function rendered as a movement: its span in the source and in the timeline. */
+export type CompositionSection = {
+  name: string;
+  startLine: number;
+  endLine: number;
+  startTime: number;
+  endTime: number;
+  cyclomatic: number;
+  recursive: boolean;
+  /** The scale degrees this function's melodic motif is built from. */
+  motif: number[];
+};
+
 export type MusicComposition = {
   title: string;
   language: string;
@@ -57,11 +74,37 @@ export type MusicComposition = {
   events: MusicNote[];
   tracks: MusicTrack[];
   interpretation: string;
+  /** Chord symbols in the order the arrangement moves through them. */
+  progression?: string[];
+  sections?: CompositionSection[];
   diffStats?: {
     added: number;
     deleted: number;
     unchanged: number;
   };
+};
+
+/** Desk state shared by both playback engines and the studio mixer UI. */
+export type MixerState = {
+  /** Linear master gain, 1 is unity. */
+  master: number;
+  muted: TrackKind[];
+  solo: TrackKind[];
+};
+
+export const DEFAULT_MIXER: MixerState = { master: 1, muted: [], solo: [] };
+
+/** Solo wins over mute, matching every mixing desk anyone has used. */
+export function isTrackAudible(track: TrackKind, mixer?: MixerState) {
+  if (!mixer) return true;
+  if (mixer.solo.length) return mixer.solo.includes(track);
+  return !mixer.muted.includes(track);
+}
+
+export type PlaybackOptions = {
+  /** Seconds into the composition to start from, for scrubbing. */
+  offset?: number;
+  mixer?: MixerState;
 };
 
 const SOURCE_LINE_TRACK_PRIORITY: Record<TrackKind, number> = {
@@ -170,15 +213,6 @@ const TRACK_META: Record<TrackKind, Omit<MusicTrack, "notes">> = {
 
 const TRACK_ORDER: TrackKind[] = ["addition", "melody", "ambient", "harmony", "bass", "percussion", "deletion", "dissonance"];
 
-const LANGUAGE_SIGNATURES: Record<string, { key: string; rootMidi: number }> = {
-  JavaScript: { key: "C", rootMidi: 60 },
-  TypeScript: { key: "D", rootMidi: 62 },
-  Python: { key: "F", rootMidi: 65 },
-  Rust: { key: "E", rootMidi: 64 },
-  Go: { key: "G", rootMidi: 67 },
-  Java: { key: "A", rootMidi: 69 },
-};
-
 const midiToFrequency = (midi: number) => 440 * 2 ** ((midi - 69) / 12);
 
 function hash(value: string) {
@@ -188,20 +222,6 @@ function hash(value: string) {
     result = Math.imul(result, 16777619);
   }
   return result >>> 0;
-}
-
-export function detectLanguage(code: string) {
-  if (/interface\s+\w+|:\s*(string|number|boolean)|import\s+type/.test(code)) return "TypeScript";
-  if (/\bdef\s+\w+|\bprint\(|:\s*$/.test(code)) return "Python";
-  if (/\bfn\s+\w+|\blet\s+mut\b|\bimpl\s+/.test(code)) return "Rust";
-  if (/\bfunc\s+\w+|\bpackage\s+main\b|:=/.test(code)) return "Go";
-  if (/public\s+(static\s+)?class|System\.out/.test(code)) return "Java";
-  return "JavaScript";
-}
-
-export function getLanguageSignature(code: string) {
-  const language = detectLanguage(code);
-  return { language, ...(LANGUAGE_SIGNATURES[language] || LANGUAGE_SIGNATURES.JavaScript) };
 }
 
 export function analyzeCodeProfile(code: string): CodeProfile {
@@ -240,7 +260,65 @@ export function analyzeCodeProfile(code: string): CodeProfile {
   };
 }
 
-export function composeCode(code: string, review: ReviewResult, styleName: MusicStyle): MusicComposition {
+/**
+ * Chord progressions as scale degrees, one per mode.
+ * These are the familiar loops — I–V–vi–IV, i–VI–III–VII — so the harmony moves
+ * somewhere instead of restating the same triad under every branch.
+ */
+const PROGRESSIONS: Record<string, number[]> = {
+  major: [0, 4, 5, 3],
+  minor: [0, 5, 2, 6],
+  dorian: [0, 3, 0, 6],
+  pentatonic: [0, 3, 4, 1],
+  blues: [0, 3, 4, 0],
+};
+
+const DEGREE_SYMBOLS = ["I", "II", "III", "IV", "V", "VI", "VII"];
+
+/** Stack thirds through the mode to build the triad on a scale degree. */
+function chordTones(intervals: number[], rootMidi: number, degree: number) {
+  const size = intervals.length;
+  return [0, 2, 4].map((step) => {
+    const index = (degree + step) % size;
+    const octave = Math.floor((degree + step) / size);
+    return rootMidi + intervals[index] + octave * 12;
+  });
+}
+
+/**
+ * A function's melodic signature, derived from its name so the same function always
+ * sounds like itself — within one performance and across every replay.
+ */
+export function motifFor(name: string, scaleSize: number, length = 4) {
+  const seed = hash(name);
+  // `hash` returns a full unsigned 32-bit value, so the shift must be unsigned too —
+  // a signed shift here yields negative degrees and, downstream, NaN pitches.
+  return Array.from({ length }, (_, index) => (seed >>> (index * 5)) % scaleSize);
+}
+
+/** Move a pitch to the nearest tone of the current chord, so melody and harmony agree. */
+function snapToChord(midi: number, chord: number[]) {
+  let best = midi;
+  let bestDistance = Infinity;
+  for (const tone of chord) {
+    for (let octave = -2; octave <= 2; octave += 1) {
+      const candidate = tone + octave * 12;
+      const distance = Math.abs(candidate - midi);
+      if (distance < bestDistance) {
+        bestDistance = distance;
+        best = candidate;
+      }
+    }
+  }
+  return best;
+}
+
+export function composeCode(
+  code: string,
+  review: ReviewResult,
+  styleName: MusicStyle,
+  structureInput?: ProgramStructure | null,
+): MusicComposition {
   const style = MUSIC_STYLES[styleName];
   const signature = getLanguageSignature(code);
   const language = signature.language;
@@ -251,6 +329,28 @@ export function composeCode(code: string, review: ReviewResult, styleName: Music
   const notes: MusicNote[] = [];
   const lineStarts = new Map<number, number>();
   const findingsByLine = new Map<number, Finding[]>();
+
+  // The AST structure when the server has produced one, the heuristic scan otherwise.
+  const structure = structureInput || review.structure || deriveLightStructure(code);
+  const progression = PROGRESSIONS[style.scale] || PROGRESSIONS.major;
+  const chordAtBeat = (beat: number) => {
+    const degree = progression[Math.floor(Math.max(0, beat) / 4) % progression.length];
+    return { degree, tones: chordTones(style.intervals, rootMidi, degree) };
+  };
+
+  const motifs = new Map<string, number[]>();
+  const unitByStartLine = new Map<number, FunctionUnit>();
+  for (const unit of structure.functions) {
+    motifs.set(unit.name, motifFor(unit.name, style.intervals.length));
+    unitByStartLine.set(unit.startLine, unit);
+  }
+  const shortNames = new Map<string, FunctionUnit>();
+  for (const unit of structure.functions) shortNames.set(unit.name.split(".").pop() as string, unit);
+
+  const unitAtLine = (line: number) =>
+    structure.functions.find((unit) => line >= unit.startLine && line <= unit.endLine);
+
+  const sectionTimes = new Map<string, { start: number; end: number }>();
   review.findings.forEach((finding) => {
     for (const line of finding.lines?.length ? finding.lines : [finding.line]) {
       const lineFindings = findingsByLine.get(line) || [];
@@ -271,7 +371,10 @@ export function composeCode(code: string, review: ReviewResult, styleName: Music
     label: string,
     expression?: Pick<MusicNote, "effect" | "detuneCents">,
   ) => {
-    const boundedMidi = Math.max(24, Math.min(96, Math.round(midi)));
+    // A non-finite pitch would silently become a NaN note the synth cannot play,
+    // so an unexpected value falls back to the tonic rather than disappearing.
+    const safeMidi = Number.isFinite(midi) ? midi : rootMidi;
+    const boundedMidi = Math.max(24, Math.min(96, Math.round(safeMidi)));
     notes.push({
       id: `note-${noteId++}`,
       line,
@@ -325,6 +428,10 @@ export function composeCode(code: string, review: ReviewResult, styleName: Music
     lineStarts.set(lineNumber, beat);
     const seed = hash(value);
     const depth = Math.min(3, Math.floor((rawLine.match(/^\s*/)?.[0].length || 0) / 2));
+    const chord = chordAtBeat(beat);
+    const owner = unitAtLine(lineNumber);
+    // Denser functions sit slightly higher and louder, so complexity is audible as intensity.
+    const intensity = owner ? Math.min(0.22, (owner.cyclomatic - 1) * 0.03) : 0;
     const scaleNote = (offset: number, octaveShift = 0) =>
       rootMidi + style.intervals[Math.abs(offset) % style.intervals.length] + depth * 2 + octaveShift * 12;
     let span = 1.15;
@@ -335,21 +442,67 @@ export function composeCode(code: string, review: ReviewResult, styleName: Music
     } else {
       addNote(lineNumber, "ambient", scaleNote(seed + 1, -1), beat, 1.1, 0.16, "Structural pulse");
 
-      if (/\b(function|def|fn|func|async)\b|=>/.test(value)) {
+      // A function declaration states its own motif — the theme the rest of the file quotes.
+      const declared = unitByStartLine.get(lineNumber);
+      if (declared) {
+        const motif = motifs.get(declared.name) as number[];
+        const register = declared.recursive ? 12 : 0;
+        motif.forEach((degree, position) => {
+          const midi = rootMidi + style.intervals[degree] + depth * 2 + register;
+          addNote(
+            lineNumber,
+            "melody",
+            position % 2 === 0 ? snapToChord(midi, chord.tones) : midi,
+            beat + position * 0.42,
+            0.38,
+            Math.min(0.95, 0.68 + position * 0.04 + intensity),
+            `Theme · ${declared.name}`,
+          );
+        });
+        span = Math.max(span, 2);
+      } else if (/\b(function|def|fn|func|async)\b|=>/.test(value)) {
         for (let phrase = 0; phrase < 4; phrase += 1) {
           addNote(lineNumber, "melody", scaleNote(seed + phrase, 0), beat + phrase * 0.42, 0.38, 0.72 + phrase * 0.04, "Ascending function motif");
         }
         span = Math.max(span, 2);
       }
 
+      // Call sites quote the callee's theme, so the call graph is something you can hear.
+      if (!declared) {
+        let quoted = 0;
+        for (const [shortName, unit] of shortNames) {
+          if (quoted >= 2) break;
+          if (unit.startLine === lineNumber) continue;
+          if (!new RegExp(`\\b${shortName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*\\(`).test(value)) continue;
+          const motif = motifs.get(unit.name) as number[];
+          const recursion = owner && owner.name === unit.name ? 12 : 0;
+          motif.slice(0, 2).forEach((degree, position) => {
+            addNote(
+              lineNumber,
+              "melody",
+              rootMidi + style.intervals[degree] + 12 + recursion,
+              beat + 0.18 + position * 0.3,
+              0.24,
+              0.44 + intensity,
+              recursion ? `Recursive call · ${unit.name}` : `Call · ${unit.name}`,
+            );
+          });
+          quoted += 1;
+          span = Math.max(span, 1.4);
+        }
+      }
+
       if (/\b(class|interface|struct|type|enum)\b/.test(value)) {
-        [0, 7, 12].forEach((interval) => addNote(lineNumber, "harmony", rootMidi + interval + depth, beat, 1.7, 0.55, "Structural chord"));
+        chord.tones.forEach((tone) => addNote(lineNumber, "harmony", tone + depth, beat, 1.7, 0.55, "Structural chord"));
         span = Math.max(span, 1.8);
       }
 
       if (/\b(if|else|elif|switch|case|match|when)\b/.test(value)) {
-        const chord = /\b(else|elif)\b/.test(value) ? [0, 3, 7] : [0, 4, 7];
-        chord.forEach((interval) => addNote(lineNumber, "harmony", rootMidi + interval + depth * 2, beat, 1.35, 0.58, "Branch chord"));
+        // Branches lean on the next chord in the progression, so a decision moves the harmony.
+        const branchChord = /\b(else|elif)\b/.test(value)
+          ? chordAtBeat(beat + 4).tones
+          : chord.tones;
+        branchChord.forEach((tone) => addNote(lineNumber, "harmony", tone + depth * 2, beat, 1.35, 0.58, "Branch chord"));
         span = Math.max(span, 1.5);
       }
 
@@ -361,13 +514,14 @@ export function composeCode(code: string, review: ReviewResult, styleName: Music
       }
 
       if (/\b(const|let|var|val|static)\b/.test(value)) {
-        addNote(lineNumber, "bass", scaleNote(seed, -2), beat, 1.6, 0.72, "Data foundation");
-        addNote(lineNumber, "bass", scaleNote(seed + 2, -2), beat + 0.85, 0.7, 0.48, "Variable response");
+        // The bass walks the chord rather than a hash, so the low end supports the harmony.
+        addNote(lineNumber, "bass", chord.tones[0] - 24, beat, 1.6, 0.72, "Data foundation");
+        addNote(lineNumber, "bass", chord.tones[seed % 3] - 24, beat + 0.85, 0.7, 0.48, "Variable response");
         span = Math.max(span, 1.7);
       }
 
       if (/\b(return|yield|throw)\b/.test(value)) {
-        addNote(lineNumber, "melody", scaleNote(seed + 4), beat, 0.42, 0.66, "Return cadence");
+        addNote(lineNumber, "melody", snapToChord(scaleNote(seed + 4), chord.tones), beat, 0.42, 0.66, "Return cadence");
         addNote(lineNumber, "melody", rootMidi + depth, beat + 0.45, 0.85, 0.72, "Tonic resolution");
         span = Math.max(span, 1.45);
       }
@@ -384,9 +538,17 @@ export function composeCode(code: string, review: ReviewResult, styleName: Music
 
       const hasForeground = notes.some((note) => note.line === lineNumber && note.track !== "ambient" && note.track !== "percussion");
       if (!hasForeground) {
-        addNote(lineNumber, "melody", scaleNote(seed), beat, 0.42, 0.42, "Control phrase");
+        addNote(lineNumber, "melody", snapToChord(scaleNote(seed), chord.tones), beat, 0.42, 0.42, "Control phrase");
         addNote(lineNumber, "melody", scaleNote(seed + 2), beat + 0.46, 0.46, 0.48, "Control response");
       }
+    }
+
+    if (owner) {
+      const existing = sectionTimes.get(owner.name);
+      sectionTimes.set(owner.name, {
+        start: existing ? existing.start : beat * beatSeconds,
+        end: (beat + span) * beatSeconds,
+      });
     }
 
     const lineFindings = findingsByLine.get(lineNumber);
@@ -421,6 +583,37 @@ export function composeCode(code: string, review: ReviewResult, styleName: Music
   const duration = Math.max(...limitedNotes.map((note) => note.time + note.duration), beatSeconds * 2) + 0.35;
   const isClean = review.findings.length === 0;
 
+  const sections: CompositionSection[] = structure.functions
+    .filter((unit) => sectionTimes.has(unit.name))
+    .map((unit) => {
+      const times = sectionTimes.get(unit.name) as { start: number; end: number };
+      return {
+        name: unit.name,
+        startLine: unit.startLine,
+        endLine: unit.endLine,
+        startTime: times.start,
+        endTime: times.end,
+        cyclomatic: unit.cyclomatic,
+        recursive: unit.recursive,
+        motif: motifs.get(unit.name) || [],
+      };
+    })
+    .sort((left, right) => left.startTime - right.startTime);
+
+  // Lower-case numerals mark the minor triads of each mode, the way lead sheets do.
+  const MINOR_DEGREES: Record<string, number[]> = {
+    major: [1, 2, 5],
+    minor: [0, 3, 4],
+    dorian: [0, 1, 4],
+    pentatonic: [1, 4],
+    blues: [0, 3],
+  };
+  const minorDegrees = MINOR_DEGREES[style.scale] || MINOR_DEGREES.major;
+  const progressionSymbols = progression.map((degree) => {
+    const symbol = DEGREE_SYMBOLS[degree % DEGREE_SYMBOLS.length];
+    return minorDegrees.includes(degree) ? symbol.toLowerCase() : symbol;
+  });
+
   return {
     title: `CodeConcerto · ${language.toLowerCase()} composition`,
     language,
@@ -433,9 +626,11 @@ export function composeCode(code: string, review: ReviewResult, styleName: Music
     noteCount: limitedNotes.length,
     events: limitedNotes,
     tracks,
+    progression: progressionSymbols,
+    sections,
     interpretation: isClean
-      ? `${language} rendered as a ${style.label.toLowerCase()} ensemble. Functions lead the melody while data, branches, loops, and structure resolve together without semantic dissonance.`
-      : `${language} rendered as a ${style.label.toLowerCase()} ensemble. The full program remains musical; ${review.findings.length} semantic ${review.findings.length === 1 ? "risk bends" : "risks bend"} the steady groove into a playful, off-beat glitch-hop stumble at the affected source line. Pause when it sounds to inspect and repair the highlighted finding.`,
+      ? `${language} rendered as a ${style.label.toLowerCase()} ensemble over ${progressionSymbols.join(" – ")}. ${sections.length ? `${sections.length} ${sections.length === 1 ? "function states its own theme" : "functions each state their own theme"}, quoted again at every call site, ` : ""}while data, branches, loops, and structure resolve together without semantic dissonance.`
+      : `${language} rendered as a ${style.label.toLowerCase()} ensemble over ${progressionSymbols.join(" – ")}. ${sections.length ? `Each function carries its own theme and hears it quoted back at every call site. ` : ""}The full program remains musical; ${review.findings.length} semantic ${review.findings.length === 1 ? "risk bends" : "risks bend"} the steady groove into a playful, off-beat glitch-hop stumble at the affected source line. Pause when it sounds to inspect and repair the highlighted finding.`,
   };
 }
 

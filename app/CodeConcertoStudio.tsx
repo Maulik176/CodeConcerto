@@ -12,12 +12,18 @@ import {
   Code,
   DownloadSimple,
   GitDiff,
+  Headphones,
+  Keyboard,
   MusicNotes,
   Pause,
   Play,
   SlidersHorizontal,
   Sparkle,
+  SpeakerSimpleHigh,
+  SpeakerSimpleSlash,
   Stop,
+  TreeStructure,
+  UploadSimple,
   Warning,
   Waveform,
 } from "@phosphor-icons/react";
@@ -28,18 +34,26 @@ import {
   SAMPLE_FIXED,
   analyzeLocally,
   type Finding,
+  type ProgramStructure,
   type ReviewResult,
 } from "./lib/concerto";
 import {
+  DEFAULT_MIXER,
   MUSIC_STYLES,
   activeSourceLineAt,
   composeCode,
   composeDiff,
   createMidiFile,
+  isTrackAudible,
+  type MixerState,
   type MusicComposition,
   type MusicStyle,
+  type PlaybackOptions,
   type TrackKind,
 } from "./lib/music";
+import { maintainabilityBand } from "./lib/maintainability";
+import { deriveLightStructure } from "./lib/structure-lite";
+import { highlightLines } from "./lib/highlight";
 import { playRealisticComposition, type RealisticAudioSession } from "./lib/realistic-audio";
 
 gsap.registerPlugin(useGSAP, ScrollTrigger);
@@ -190,7 +204,37 @@ const TRACK_LEVELS: Record<TrackKind, number> = {
   deletion: 0.12,
 };
 
-function drawComposition(canvas: HTMLCanvasElement, composition: MusicComposition, currentTime: number) {
+/** Geometry of the piano roll, shared by the renderer and the click-to-seek handler. */
+function scoreGeometry(canvas: HTMLCanvasElement, composition: MusicComposition, currentTime: number) {
+  const width = canvas.clientWidth;
+  const height = canvas.clientHeight;
+  const labelWidth = width < 520 ? 48 : 76;
+  const rightPadding = 14;
+  const topPadding = 14;
+  const bottomPadding = 24;
+  const plotWidth = Math.max(1, width - labelWidth - rightPadding);
+  const plotHeight = Math.max(1, height - topPadding - bottomPadding);
+  const followsPlayback = composition.duration > 24;
+  const viewDuration = followsPlayback ? Math.min(18, composition.duration) : composition.duration;
+  const viewStart = followsPlayback
+    ? Math.max(0, Math.min(composition.duration - viewDuration, currentTime - viewDuration * 0.32))
+    : 0;
+  return {
+    width, height, labelWidth, rightPadding, topPadding, bottomPadding,
+    plotWidth, plotHeight, viewDuration, viewStart, viewEnd: viewStart + viewDuration,
+  };
+}
+
+/** The composition time under a pointer event on the score canvas. */
+export function timeAtPointer(canvas: HTMLCanvasElement, composition: MusicComposition, currentTime: number, clientX: number) {
+  const bounds = canvas.getBoundingClientRect();
+  const geometry = scoreGeometry(canvas, composition, currentTime);
+  const x = clientX - bounds.left;
+  const ratio = (x - geometry.labelWidth) / geometry.plotWidth;
+  return Math.max(0, Math.min(composition.duration, geometry.viewStart + ratio * geometry.viewDuration));
+}
+
+function drawComposition(canvas: HTMLCanvasElement, composition: MusicComposition, currentTime: number, mixer?: MixerState) {
   const ratio = Math.min(2, window.devicePixelRatio || 1);
   const width = canvas.clientWidth;
   const height = canvas.clientHeight;
@@ -205,22 +249,37 @@ function drawComposition(canvas: HTMLCanvasElement, composition: MusicCompositio
   context.setTransform(ratio, 0, 0, ratio, 0, 0);
   context.clearRect(0, 0, width, height);
 
-  const labelWidth = width < 520 ? 48 : 76;
-  const rightPadding = 14;
-  const topPadding = 14;
-  const bottomPadding = 24;
-  const plotWidth = Math.max(1, width - labelWidth - rightPadding);
-  const plotHeight = Math.max(1, height - topPadding - bottomPadding);
+  const {
+    labelWidth, rightPadding, topPadding, bottomPadding, plotWidth, plotHeight, viewDuration, viewStart, viewEnd,
+  } = scoreGeometry(canvas, composition, currentTime);
   const laneHeight = plotHeight / Math.max(1, composition.tracks.length);
-  const followsPlayback = composition.duration > 24;
-  const viewDuration = followsPlayback ? Math.min(18, composition.duration) : composition.duration;
-  const viewStart = followsPlayback
-    ? Math.max(0, Math.min(composition.duration - viewDuration, currentTime - viewDuration * 0.32))
-    : 0;
-  const viewEnd = viewStart + viewDuration;
+  const timeToX = (time: number) => labelWidth + ((time - viewStart) / viewDuration) * plotWidth;
 
   context.fillStyle = "#080907";
   context.fillRect(0, 0, width, height);
+
+  // Each function occupies a band of the timeline: the movements of the piece, made visible.
+  (composition.sections || []).forEach((section, sectionIndex) => {
+    const start = Math.max(section.startTime, viewStart);
+    const end = Math.min(section.endTime, viewEnd);
+    if (end <= start) return;
+    const x = timeToX(start);
+    const sectionWidth = Math.max(2, timeToX(end) - x);
+    context.fillStyle = sectionIndex % 2 ? "rgba(223,255,63,.045)" : "rgba(110,168,255,.05)";
+    context.fillRect(x, topPadding, sectionWidth, plotHeight);
+    context.strokeStyle = "rgba(223,255,63,.16)";
+    context.lineWidth = 1;
+    context.beginPath();
+    context.moveTo(x, topPadding);
+    context.lineTo(x, height - bottomPadding);
+    context.stroke();
+    if (sectionWidth > 52) {
+      context.fillStyle = "rgba(241,240,231,.5)";
+      context.font = "8px ui-monospace, SFMono-Regular, Menlo, monospace";
+      context.textAlign = "left";
+      context.fillText(section.name.slice(0, Math.floor(sectionWidth / 5)).toUpperCase(), x + 5, topPadding + 9);
+    }
+  });
 
   for (let grid = 0; grid <= 8; grid += 1) {
     const x = labelWidth + (plotWidth * grid) / 8;
@@ -242,8 +301,9 @@ function drawComposition(canvas: HTMLCanvasElement, composition: MusicCompositio
     context.lineTo(width - rightPadding, laneTop + laneHeight);
     context.stroke();
 
+    const audible = isTrackAudible(track.kind, mixer);
     context.shadowBlur = 0;
-    context.fillStyle = "rgba(241, 240, 231, .48)";
+    context.fillStyle = audible ? "rgba(241, 240, 231, .48)" : "rgba(241, 240, 231, .2)";
     context.font = `${width < 520 ? 7 : 9}px ui-monospace, SFMono-Regular, Menlo, monospace`;
     context.textAlign = "right";
     context.fillText(track.name.toUpperCase(), labelWidth - 9, laneTop + laneHeight / 2 + 3);
@@ -258,7 +318,7 @@ function drawComposition(canvas: HTMLCanvasElement, composition: MusicCompositio
       const y = laneTop + laneHeight / 2 - pitchOffset - 2;
       const active = currentTime >= note.time && currentTime <= note.time + note.duration;
       const played = note.time < currentTime;
-      context.globalAlpha = active ? 1 : played ? 0.34 : 0.72;
+      context.globalAlpha = (active ? 1 : played ? 0.34 : 0.72) * (audible ? 1 : 0.22);
       context.fillStyle = track.color;
       context.shadowColor = track.color;
       context.shadowBlur = active ? 22 : 6;
@@ -289,6 +349,11 @@ function drawComposition(canvas: HTMLCanvasElement, composition: MusicCompositio
   context.font = "9px ui-monospace, SFMono-Regular, Menlo, monospace";
   context.textAlign = "left";
   context.fillText(`${currentTime.toFixed(1)}s / ${composition.duration.toFixed(1)}s`, labelWidth, height - 8);
+  if (composition.progression?.length) {
+    context.textAlign = "right";
+    context.fillStyle = "rgba(223,255,63,.6)";
+    context.fillText(composition.progression.join(" · "), width - rightPadding, height - 8);
+  }
 }
 
 function downloadMidi(composition: MusicComposition) {
@@ -327,10 +392,15 @@ export default function CodeConcertoStudio() {
   const [activeBugCue, setActiveBugCue] = useState<{ line: number; title: string } | null>(null);
   const [activeMapping, setActiveMapping] = useState(0);
   const [activeListeningNote, setActiveListeningNote] = useState(0);
+  const [mixer, setMixer] = useState<MixerState>(DEFAULT_MIXER);
+  const [showMixer, setShowMixer] = useState(false);
+  const [isDraggingFile, setIsDraggingFile] = useState(false);
+  const [showShortcuts, setShowShortcuts] = useState(false);
   const pageRef = useRef<HTMLElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const lineNumbersRef = useRef<HTMLDivElement | null>(null);
+  const highlightRef = useRef<HTMLPreElement | null>(null);
   const audioContextRef = useRef<AudioContext | null>(null);
   const activeNodesRef = useRef<AudioScheduledSourceNode[]>([]);
   const audioGraphRef = useRef<AudioNode[]>([]);
@@ -343,6 +413,10 @@ export default function CodeConcertoStudio() {
   const playbackStatusRef = useRef("Performance ready");
   const lastPaintRef = useRef(0);
   const lastBugCueRef = useRef<string | null>(null);
+  const sonifyRef = useRef<() => Promise<void>>(async () => {});
+  const mixerRef = useRef(mixer);
+  const synthMasterRef = useRef<GainNode | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   useGSAP(() => {
     const media = gsap.matchMedia();
@@ -409,9 +483,48 @@ export default function CodeConcertoStudio() {
     .filter((note) => playbackTime >= note.time && playbackTime <= note.time + note.duration)
     .map((note) => note.track)), [composition.events, playbackTime]);
 
+  // The server's AST structure when a review has run; the local scan while you type.
+  const structure: ProgramStructure = useMemo(
+    () => review.structure || deriveLightStructure(code),
+    [code, review.structure],
+  );
+  const advisories = review.advisories || [];
+  const highlighted = useMemo(() => highlightLines(code), [code]);
+  const severityByLine = useMemo(() => {
+    const map = new Map<number, Finding>();
+    const rank = { critical: 0, high: 1, medium: 2, low: 3 } as const;
+    for (const finding of review.findings) {
+      for (const line of finding.lines?.length ? finding.lines : [finding.line]) {
+        const existing = map.get(line);
+        if (!existing || rank[finding.severity] < rank[existing.severity]) map.set(line, finding);
+      }
+    }
+    return map;
+  }, [review.findings]);
+  const activeSection = useMemo(
+    () => (composition.sections || []).find((section) =>
+      playbackTime >= section.startTime && playbackTime <= section.endTime),
+    [composition.sections, playbackTime],
+  );
+
   const paint = useCallback((time = playbackTimeRef.current, target = composition) => {
-    if (canvasRef.current) drawComposition(canvasRef.current, target, time);
+    if (canvasRef.current) drawComposition(canvasRef.current, target, time, mixerRef.current);
   }, [composition]);
+
+  /**
+   * Keep the gutter and the highlighted layer locked to the textarea. Moving the caret can
+   * scroll the textarea without a scroll event we can rely on, so callers sync explicitly
+   * rather than trusting the handler to fire.
+   */
+  const syncEditorScroll = useCallback(() => {
+    const textarea = textareaRef.current;
+    if (!textarea) return;
+    if (lineNumbersRef.current) lineNumbersRef.current.scrollTop = textarea.scrollTop;
+    if (highlightRef.current) {
+      highlightRef.current.scrollTop = textarea.scrollTop;
+      highlightRef.current.scrollLeft = textarea.scrollLeft;
+    }
+  }, []);
 
   const stopComposition = useCallback((reset = true) => {
     playbackRunRef.current += 1;
@@ -446,8 +559,10 @@ export default function CodeConcertoStudio() {
     return context;
   }, []);
 
-  const scheduleSynthFallback = useCallback(async (target: MusicComposition) => {
+  const scheduleSynthFallback = useCallback(async (target: MusicComposition, options: PlaybackOptions = {}) => {
     const context = await ensureAudioContext();
+    const offset = Math.max(0, Math.min(options.offset || 0, target.duration));
+    const desk = options.mixer;
 
     const startAt = context.currentTime + 0.09;
     const compressor = context.createDynamicsCompressor();
@@ -457,9 +572,10 @@ export default function CodeConcertoStudio() {
     compressor.attack.setValueAtTime(0.004, startAt);
     compressor.release.setValueAtTime(0.18, startAt);
     const master = context.createGain();
-    master.gain.setValueAtTime(0.58, startAt);
+    master.gain.setValueAtTime(0.58 * Math.max(0, desk?.master ?? 1), startAt);
     master.connect(compressor);
     compressor.connect(context.destination);
+    synthMasterRef.current = master;
     audioGraphRef.current.push(master, compressor);
 
     const waveforms = MUSIC_STYLES[target.style].waveforms;
@@ -471,17 +587,25 @@ export default function CodeConcertoStudio() {
         end: Math.max(...lineNotes.map((note) => note.time + note.duration)) + 0.08,
       };
     });
+    // Decided over the whole composition so seeking never rotates the broken-beat pattern.
+    const droppedPercussion = new Set<string>();
     let glitchPercussionIndex = 0;
-    target.events.forEach((note) => {
-      if (note.track === "percussion" && glitchWindows.some((window) => note.time >= window.start && note.time <= window.end)) {
-        const keepBrokenBeat = glitchPercussionIndex % 3 === 1;
-        glitchPercussionIndex += 1;
-        if (!keepBrokenBeat) return;
+    for (const note of target.events) {
+      if (note.track !== "percussion") continue;
+      if (glitchWindows.some((window) => note.time >= window.start && note.time <= window.end)) {
+        if (glitchPercussionIndex % 3 !== 1) droppedPercussion.add(note.id);
       }
+      glitchPercussionIndex += 1;
+    }
+
+    target.events.forEach((note) => {
+      if (!isTrackAudible(note.track, desk)) return;
+      if (droppedPercussion.has(note.id)) return;
+      if (note.time + note.duration <= offset) return;
       const oscillator = context.createOscillator();
       const gain = context.createGain();
       const filter = context.createBiquadFilter();
-      const start = startAt + note.time;
+      const start = startAt + Math.max(0, note.time - offset);
       const duration = Math.max(0.06, note.duration);
       const end = start + duration;
       const peak = TRACK_LEVELS[note.track] * note.velocity;
@@ -531,11 +655,13 @@ export default function CodeConcertoStudio() {
     return 90;
   }, [ensureAudioContext]);
 
-  const playComposition = useCallback(async (target: MusicComposition) => {
+  const playComposition = useCallback(async (target: MusicComposition, options: PlaybackOptions = {}) => {
     stopComposition();
     const runId = playbackRunRef.current;
     await ensureAudioContext();
     if (runId !== playbackRunRef.current) return;
+    const offset = Math.max(0, Math.min(options.offset || 0, Math.max(0, target.duration - 0.1)));
+    const desk = options.mixer || mixerRef.current;
     let startDelayMs = 90;
     let performanceStatus = `Playing ${target.noteCount} notes across ${target.tracks.length} tracks`;
 
@@ -545,7 +671,7 @@ export default function CodeConcertoStudio() {
     setStatus("Loading the sampled studio ensemble…");
 
     try {
-      const session = await playRealisticComposition(target);
+      const session = await playRealisticComposition(target, { offset, mixer: desk });
       if (runId !== playbackRunRef.current) {
         session.dispose();
         return;
@@ -558,23 +684,23 @@ export default function CodeConcertoStudio() {
     } catch (error) {
       if (runId !== playbackRunRef.current) return;
       console.warn("Sampled audio unavailable; using the synthesized fallback.", error);
-      startDelayMs = await scheduleSynthFallback(target);
+      startDelayMs = await scheduleSynthFallback(target, { offset, mixer: desk });
       if (runId !== playbackRunRef.current) return;
       setAudioEngine("fallback");
       performanceStatus = `Studio samples unavailable · playing ${target.noteCount} notes with the synth fallback`;
       setStatus(performanceStatus);
     }
 
-    playbackTimeRef.current = 0;
-    playbackStartedRef.current = performance.now() + startDelayMs;
+    playbackTimeRef.current = offset;
+    playbackStartedRef.current = performance.now() + startDelayMs - offset * 1000;
     playbackStatusRef.current = performanceStatus;
     lastPaintRef.current = 0;
 
     const animate = (timestamp: number) => {
-      const elapsed = Math.max(0, (timestamp - playbackStartedRef.current) / 1000);
+      const elapsed = Math.max(offset, (timestamp - playbackStartedRef.current) / 1000);
       const current = Math.min(target.duration, elapsed);
       playbackTimeRef.current = current;
-      drawComposition(canvasRef.current as HTMLCanvasElement, target, current);
+      drawComposition(canvasRef.current as HTMLCanvasElement, target, current, mixerRef.current);
       if (timestamp - lastPaintRef.current > 70) {
         setPlaybackTime(current);
         setActiveLine(activeSourceLineAt(target.events, current));
@@ -611,6 +737,46 @@ export default function CodeConcertoStudio() {
     playbackAnimationRef.current = animate;
     animationFrameRef.current = requestAnimationFrame(animate);
   }, [ensureAudioContext, scheduleSynthFallback, stopComposition]);
+
+  /**
+   * Scrubbing restarts the arrangement from a new point rather than moving a transport
+   * cursor: both engines schedule against absolute clock time, so re-arming is the honest
+   * way to seek. When paused or stopped, we move the playhead without starting audio.
+   */
+  const seekTo = useCallback(async (seconds: number, options: { play?: boolean } = {}) => {
+    const target = Math.max(0, Math.min(composition.duration, seconds));
+    if (!isPlaying && !options.play) {
+      playbackTimeRef.current = target;
+      setPlaybackTime(target);
+      setActiveLine(activeSourceLineAt(composition.events, target));
+      paint(target);
+      setStatus(`Playhead at ${target.toFixed(1)}s · press play to hear from here`);
+      return;
+    }
+    await playComposition(composition, { offset: target });
+  }, [composition, isPlaying, paint, playComposition]);
+
+  /** Mute, solo, and level changes re-arm the performance so the desk stays in sync. */
+  const applyMixer = useCallback((next: MixerState) => {
+    setMixer(next);
+    mixerRef.current = next;
+    realisticSessionRef.current?.setMasterVolume(next.master);
+    if (synthMasterRef.current) synthMasterRef.current.gain.value = 0.58 * Math.max(0, next.master);
+    paint();
+  }, [paint]);
+
+  const toggleTrack = useCallback((kind: TrackKind, field: "muted" | "solo") => {
+    const current = mixerRef.current;
+    const list = current[field];
+    const next: MixerState = {
+      ...current,
+      [field]: list.includes(kind) ? list.filter((entry) => entry !== kind) : [...list, kind],
+    };
+    setMixer(next);
+    mixerRef.current = next;
+    paint();
+    if (isPlaying) void playComposition(composition, { offset: playbackTimeRef.current, mixer: next });
+  }, [composition, isPlaying, paint, playComposition]);
 
   const pauseComposition = useCallback(async () => {
     if (!isPlaying || isPaused || audioEngine === "loading") return;
@@ -664,10 +830,48 @@ export default function CodeConcertoStudio() {
     const targetTopLine = Math.max(0, activeLine - 1 - Math.floor(visibleLines * 0.4));
     const nextScrollTop = Math.min(textarea.scrollHeight - textarea.clientHeight, targetTopLine * lineHeight);
     textarea.scrollTop = nextScrollTop;
-    if (lineNumbersRef.current) lineNumbersRef.current.scrollTop = nextScrollTop;
-  }, [activeLine, isPlaying, mode]);
+    syncEditorScroll();
+  }, [activeLine, isPlaying, mode, syncEditorScroll]);
 
   useEffect(() => () => stopComposition(), [stopComposition]);
+
+  // Transport shortcuts, ignored while the caret is in an editor so typing still works.
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      const typing = target?.tagName === "TEXTAREA" || target?.tagName === "INPUT";
+      const modifier = event.metaKey || event.ctrlKey;
+
+      if (modifier && event.key === "Enter") {
+        event.preventDefault();
+        void sonifyRef.current();
+        return;
+      }
+      if (typing || event.altKey || modifier) return;
+
+      if (event.key === " ") {
+        event.preventDefault();
+        if (!isPlaying) void playComposition(composition, { offset: playbackTimeRef.current });
+        else void (isPaused ? resumeComposition() : pauseComposition());
+      } else if (event.key.toLowerCase() === "s") {
+        stopComposition();
+      } else if (event.key.toLowerCase() === "e") {
+        downloadMidi(composition);
+      } else if (event.key.toLowerCase() === "m") {
+        setShowMixer((current) => !current);
+      } else if (event.key === "?") {
+        setShowShortcuts((current) => !current);
+      } else if (event.key === "ArrowLeft") {
+        event.preventDefault();
+        void seekTo(playbackTimeRef.current - (event.shiftKey ? 5 : 2));
+      } else if (event.key === "ArrowRight") {
+        event.preventDefault();
+        void seekTo(playbackTimeRef.current + (event.shiftKey ? 5 : 2));
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [composition, isPaused, isPlaying, pauseComposition, playComposition, resumeComposition, seekTo, stopComposition]);
 
   const reviewCode = useCallback(async (source: string) => {
     setIsReviewing(true);
@@ -707,6 +911,10 @@ export default function CodeConcertoStudio() {
     setComposition(nextComposition);
     await playComposition(nextComposition);
   };
+
+  // Kept in a ref so the global keyboard listener always calls the latest closure.
+  useEffect(() => { sonifyRef.current = sonify; });
+  useEffect(() => { mixerRef.current = mixer; }, [mixer]);
 
   const changeStyle = (nextStyle: MusicStyle) => {
     stopComposition();
@@ -749,13 +957,45 @@ export default function CodeConcertoStudio() {
     setStatus(`Calculator upgrade loaded · ${nextComposition.diffStats?.added || 0} additions, ${nextComposition.diffStats?.deleted || 0} deletions`);
   };
 
+  /** Put the caret on a source line and select it, so the eye lands where the ear did. */
+  const focusLine = (line: number) => {
+    const lines = code.split("\n");
+    const start = lines.slice(0, Math.max(0, line - 1)).join("\n").length + (line > 1 ? 1 : 0);
+    textareaRef.current?.focus();
+    textareaRef.current?.setSelectionRange(start, start + (lines[line - 1]?.length || 0));
+    setActiveLine(line);
+    requestAnimationFrame(syncEditorScroll);
+  };
+
   const focusFinding = (finding: Finding) => {
     setSelectedFinding(finding.id);
-    const lines = code.split("\n");
-    const start = lines.slice(0, Math.max(0, finding.line - 1)).join("\n").length + (finding.line > 1 ? 1 : 0);
-    textareaRef.current?.focus();
-    textareaRef.current?.setSelectionRange(start, start + (lines[finding.line - 1]?.length || 0));
+    focusLine(finding.line);
   };
+
+  const loadSourceText = useCallback((source: string, label: string) => {
+    stopComposition();
+    setMode("compose");
+    const nextReview = analyzeLocally(source);
+    const nextComposition = composeCode(source, nextReview, style);
+    setCode(source);
+    setReview(nextReview);
+    setComposition(nextComposition);
+    setSelectedFinding(nextReview.findings[0]?.id || null);
+    setStatus(`${label} loaded · ${nextComposition.noteCount} notes ready · sonify for the full review`);
+  }, [stopComposition, style]);
+
+  const loadFile = useCallback(async (file: File | null | undefined) => {
+    if (!file) return;
+    if (file.size > 400_000) {
+      setStatus(`${file.name} is too large · paste the section you want to hear`);
+      return;
+    }
+    try {
+      loadSourceText(await file.text(), file.name);
+    } catch {
+      setStatus(`${file.name} could not be read`);
+    }
+  }, [loadSourceText]);
 
   const applyFix = async () => {
     if (!review.patchedCode || review.patchedCode === code) return;
@@ -831,23 +1071,79 @@ export default function CodeConcertoStudio() {
           </div>
 
           {mode === "compose" ? (
-            <div className="code-editor-frame">
-              <div className="editor-toolbar"><span className="window-dot red" /><span className="window-dot yellow" /><span className="window-dot green" /><span>composition.{composition.language === "Python" ? "py" : "ts"}</span><strong>{activeLine ? `LINE ${activeLine}` : "READY"}</strong></div>
+            <div
+              className={`code-editor-frame ${isDraggingFile ? "dropping" : ""}`}
+              onDragOver={(event) => { event.preventDefault(); setIsDraggingFile(true); }}
+              onDragLeave={() => setIsDraggingFile(false)}
+              onDrop={(event) => {
+                event.preventDefault();
+                setIsDraggingFile(false);
+                void loadFile(event.dataTransfer.files?.[0]);
+              }}
+            >
+              <div className="editor-toolbar">
+                <span className="window-dot red" /><span className="window-dot yellow" /><span className="window-dot green" />
+                <span>composition.{composition.language === "Python" ? "py" : "ts"}</span>
+                <button
+                  className="editor-upload"
+                  onClick={() => fileInputRef.current?.click()}
+                  title="Open a source file (or drop one here)"
+                ><UploadSimple size={13} /> Open file</button>
+                <strong>{activeLine ? `LINE ${activeLine}` : "READY"}{activeSection ? ` · ${activeSection.name}` : ""}</strong>
+              </div>
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept=".js,.jsx,.ts,.tsx,.mjs,.cjs,.py,.go,.rs,.java,.txt"
+                hidden
+                onChange={(event) => {
+                  void loadFile(event.target.files?.[0]);
+                  event.target.value = "";
+                }}
+              />
               <div className="code-editor-grid">
-                <div className="editor-line-numbers" ref={lineNumbersRef} aria-hidden="true">
-                  {Array.from({ length: lineCount }, (_, index) => <span key={index + 1} className={activeLine === index + 1 ? "active" : ""}>{index + 1}</span>)}
+                <div className="editor-line-numbers" ref={lineNumbersRef}>
+                  {Array.from({ length: lineCount }, (_, index) => {
+                    const number = index + 1;
+                    const marker = severityByLine.get(number);
+                    return (
+                      <span key={number} className={activeLine === number ? "active" : ""}>
+                        {marker ? (
+                          <button
+                            className={`gutter-marker ${marker.severity}`}
+                            title={`${marker.severity} · ${marker.title}`}
+                            aria-label={`Line ${number}: ${marker.title}`}
+                            onClick={() => focusFinding(marker)}
+                          />
+                        ) : null}
+                        {number}
+                      </span>
+                    );
+                  })}
                 </div>
-                <textarea
-                  ref={textareaRef}
-                  value={code}
-                  onChange={(event) => {
-                    setCode(event.target.value);
-                    setStatus("Code changed · ready to compose a new score");
-                  }}
-                  onScroll={(event) => { if (lineNumbersRef.current) lineNumbersRef.current.scrollTop = event.currentTarget.scrollTop; }}
-                  aria-label="Source code to sonify"
-                  spellCheck={false}
-                />
+                <div className="code-editor-surface">
+                  <pre className="code-highlight" ref={highlightRef} aria-hidden="true">
+                    {highlighted.map((line, index) => (
+                      <code
+                        key={index}
+                        className={`${activeLine === index + 1 ? "is-active" : ""} ${severityByLine.has(index + 1) ? `has-finding ${severityByLine.get(index + 1)?.severity}` : ""}`}
+                        dangerouslySetInnerHTML={{ __html: line || "&nbsp;" }}
+                      />
+                    ))}
+                  </pre>
+                  <textarea
+                    ref={textareaRef}
+                    value={code}
+                    wrap="off"
+                    onChange={(event) => {
+                      setCode(event.target.value);
+                      setStatus("Code changed · ready to compose a new score");
+                    }}
+                    onScroll={syncEditorScroll}
+                    aria-label="Source code to sonify"
+                    spellCheck={false}
+                  />
+                </div>
               </div>
             </div>
           ) : (
@@ -888,8 +1184,72 @@ export default function CodeConcertoStudio() {
             {isPlaying && <button className={`pause-button ${isPaused ? "paused" : ""}`} onClick={() => void (isPaused ? resumeComposition() : pauseComposition())} disabled={audioEngine === "loading"}>{isPaused ? <Play size={16} weight="fill" /> : <Pause size={16} weight="fill" />} {isPaused ? "Resume" : "Pause"}</button>}
             {isPlaying && <button className="stop-button" onClick={() => stopComposition()}><Stop size={15} weight="fill" /> Stop</button>}
             <button className="utility-button" onClick={() => downloadMidi(composition)}><DownloadSimple size={16} /> Export MIDI</button>
+            <button
+              className={`utility-button ${showMixer ? "is-open" : ""}`}
+              onClick={() => setShowMixer((current) => !current)}
+              aria-expanded={showMixer}
+            ><SlidersHorizontal size={16} /> Mixer</button>
           </div>
-          <div className="transport-progress"><span style={{ width: `${Math.min(100, (playbackTime / composition.duration) * 100)}%` }} /></div>
+
+          <label className="transport-scrubber">
+            <span className="sr-only">Playback position</span>
+            <input
+              type="range"
+              min={0}
+              max={Math.max(0.1, composition.duration)}
+              step={0.05}
+              value={Math.min(playbackTime, composition.duration)}
+              onChange={(event) => void seekTo(Number(event.target.value))}
+              aria-label={`Playback position, ${playbackTime.toFixed(1)} of ${composition.duration.toFixed(1)} seconds`}
+              style={{ "--progress": `${Math.min(100, (playbackTime / Math.max(0.1, composition.duration)) * 100)}%` } as React.CSSProperties}
+            />
+            <small>{playbackTime.toFixed(1)}s / {composition.duration.toFixed(1)}s</small>
+          </label>
+
+          {showMixer && (
+            <div className="mixer-panel" aria-label="Track mixer">
+              <div className="mixer-master">
+                <span>Master</span>
+                <input
+                  type="range"
+                  min={0}
+                  max={1.4}
+                  step={0.02}
+                  value={mixer.master}
+                  onChange={(event) => applyMixer({ ...mixer, master: Number(event.target.value) })}
+                  aria-label="Master volume"
+                />
+                <strong>{Math.round(mixer.master * 100)}%</strong>
+                {(mixer.muted.length > 0 || mixer.solo.length > 0) && (
+                  <button onClick={() => { const reset = { ...mixer, muted: [], solo: [] }; setMixer(reset); mixerRef.current = reset; paint(); if (isPlaying) void playComposition(composition, { offset: playbackTimeRef.current, mixer: reset }); }}>Reset lanes</button>
+                )}
+              </div>
+              <div className="mixer-tracks">
+                {composition.tracks.map((track) => {
+                  const audible = isTrackAudible(track.kind, mixer);
+                  return (
+                    <div className={`mixer-track ${audible ? "" : "silenced"}`} key={track.kind}>
+                      <span className="track-swatch" style={{ background: track.color }} />
+                      <strong>{track.name}</strong>
+                      <button
+                        className={mixer.muted.includes(track.kind) ? "active" : ""}
+                        onClick={() => toggleTrack(track.kind, "muted")}
+                        title={`Mute ${track.name}`}
+                        aria-pressed={mixer.muted.includes(track.kind)}
+                      >{mixer.muted.includes(track.kind) ? <SpeakerSimpleSlash size={13} /> : <SpeakerSimpleHigh size={13} />}</button>
+                      <button
+                        className={mixer.solo.includes(track.kind) ? "active solo" : "solo"}
+                        onClick={() => toggleTrack(track.kind, "solo")}
+                        title={`Solo ${track.name}`}
+                        aria-pressed={mixer.solo.includes(track.kind)}
+                      ><Headphones size={13} /></button>
+                    </div>
+                  );
+                })}
+              </div>
+              <p className="mixer-note">Muting or soloing a lane re-arms the performance from the current playhead.</p>
+            </div>
+          )}
           <p className="arrangement-note"><span><strong>{composition.language}</strong> selects the <strong>{composition.key} {composition.scale.split(" +")[0]}</strong> key · complexity <strong>{composition.complexity}/100</strong> drives <strong>{composition.tempo} BPM</strong> · {MUSIC_STYLES[style].label} shapes the instruments</span><span className={`audio-engine-badge ${audioEngine}`}><i />{audioEngineLabel[audioEngine]}</span></p>
         </article>
 
@@ -903,7 +1263,27 @@ export default function CodeConcertoStudio() {
               disabled={audioEngine === "loading"}
             >{isPaused ? <Play size={16} weight="fill" /> : isPlaying ? <Pause size={16} weight="fill" /> : <Play size={16} weight="fill" />}</button>
           </div>
-          <div className="visualizer-frame"><canvas ref={canvasRef} aria-label="Animated piano-roll visualization of every generated note" /></div>
+          <div className="visualizer-frame">
+            <canvas
+              ref={canvasRef}
+              aria-label="Animated piano-roll visualization of every generated note. Click to move the playhead."
+              role="slider"
+              tabIndex={0}
+              aria-valuemin={0}
+              aria-valuemax={Math.round(composition.duration)}
+              aria-valuenow={Math.round(playbackTime)}
+              onClick={(event) => {
+                const canvas = canvasRef.current;
+                if (!canvas) return;
+                void seekTo(timeAtPointer(canvas, composition, playbackTimeRef.current, event.clientX));
+              }}
+              onKeyDown={(event) => {
+                if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+                event.preventDefault();
+                void seekTo(playbackTimeRef.current + (event.key === "ArrowRight" ? 1 : -1));
+              }}
+            />
+          </div>
           {activeBugCue && (
             <div className="bug-cue-banner" role="alert" aria-live="assertive">
               <span className="bug-cue-icon"><Warning size={17} weight="fill" /></span>
@@ -923,7 +1303,7 @@ export default function CodeConcertoStudio() {
 
           <div className="track-list" aria-label="Composition tracks">
             {composition.tracks.map((track) => (
-              <div className={`track-row ${activeTracks.has(track.kind) ? "active" : ""}`} key={track.kind}>
+              <div className={`track-row ${activeTracks.has(track.kind) ? "active" : ""} ${isTrackAudible(track.kind, mixer) ? "" : "silenced"}`} key={track.kind}>
                 <span className="track-swatch" style={{ background: track.color, boxShadow: activeTracks.has(track.kind) ? `0 0 14px ${track.color}` : "none" }} />
                 <div><strong>{track.name}</strong><small>{track.detail}</small></div>
                 <span className="track-count">{track.notes.length} notes</span>
@@ -932,6 +1312,75 @@ export default function CodeConcertoStudio() {
             ))}
           </div>
         </article>
+
+        {mode === "compose" && (
+          <article className="work-card structure-card bento-structure">
+            <div className="work-card-header">
+              <div>
+                <span className="section-icon"><TreeStructure size={18} /></span>
+                <div><h3>Program structure</h3><p>{structure.origin === "ast" ? "Parsed from the syntax tree" : "Fast local scan · sonify for the full parse"}</p></div>
+              </div>
+              <span className={`maintainability-pill ${maintainabilityBand(structure.maintainability)}`}>
+                {structure.maintainability}<small>/100</small> maintainability
+              </span>
+            </div>
+
+            <div className="structure-stats">
+              <div><strong>{structure.functions.length}</strong><span>Functions</span></div>
+              <div><strong>{structure.cyclomatic}</strong><span>Cyclomatic</span></div>
+              <div><strong>{structure.maxDepth}</strong><span>Max depth</span></div>
+              <div><strong>{structure.codeLines}</strong><span>Code lines</span></div>
+              <div><strong>{structure.classes.length}</strong><span>Classes</span></div>
+              <div><strong>{composition.progression?.join(" ") || "—"}</strong><span>Progression</span></div>
+            </div>
+
+            {structure.functions.length > 0 ? (
+              <ul className="structure-functions">
+                {structure.functions.slice(0, 8).map((unit) => {
+                  const section = (composition.sections || []).find((entry) => entry.name === unit.name);
+                  const isActive = activeSection?.name === unit.name;
+                  return (
+                    <li key={unit.id}>
+                      <button
+                        className={isActive ? "active" : ""}
+                        onClick={() => (section ? void seekTo(section.startTime) : focusLine(unit.startLine))}
+                        title={section ? `Jump to ${unit.name}'s theme at ${section.startTime.toFixed(1)}s` : `Jump to line ${unit.startLine}`}
+                      >
+                        <span className="structure-name">
+                          {unit.name}
+                          {unit.recursive && <em title="Recursive: the theme returns an octave up">recursive</em>}
+                          {unit.isAsync && <em className="async">async</em>}
+                        </span>
+                        <span className="structure-meta">
+                          L{unit.startLine}–{unit.endLine} · {unit.calls.length} {unit.calls.length === 1 ? "call" : "calls"}
+                        </span>
+                        <span className={`structure-complexity ${unit.cyclomatic > 10 ? "hot" : ""}`}>cx {unit.cyclomatic}</span>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            ) : (
+              <p className="structure-empty">No named functions found — the score falls back to line-by-line phrasing.</p>
+            )}
+
+            {advisories.length > 0 && (
+              <div className="advisory-list">
+                <span>Code health · not sonified</span>
+                <ul>
+                  {advisories.slice(0, 4).map((advisory) => (
+                    <li key={advisory.id}>
+                      <button onClick={() => focusLine(advisory.line)}>
+                        <strong>{advisory.title}</strong>
+                        <small>line {advisory.line} · {advisory.category}</small>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+          </article>
+        )}
       </section>
 
       {mode === "diff" ? (
@@ -1058,8 +1507,29 @@ export default function CodeConcertoStudio() {
       <footer className="app-footer">
         <a className="app-brand footer-brand" href="#top"><span className="app-brand-mark"><MusicNotes size={16} weight="fill" /></span><span>CodeConcerto</span></a>
         <span>Compose · Diff · MIDI · five MCP tools</span>
+        <button className="shortcut-toggle" onClick={() => setShowShortcuts((current) => !current)} aria-expanded={showShortcuts}>
+          <Keyboard size={15} /> Shortcuts
+        </button>
         <span>Code is not just logic. It&apos;s music.</span>
       </footer>
+
+      {showShortcuts && (
+        <div className="shortcut-sheet" role="dialog" aria-label="Keyboard shortcuts">
+          <div>
+            <h4>Keyboard</h4>
+            <button onClick={() => setShowShortcuts(false)} aria-label="Close shortcuts">×</button>
+          </div>
+          <dl>
+            <dt>Space</dt><dd>Play, pause, resume</dd>
+            <dt>⌘ / Ctrl + Enter</dt><dd>Sonify the current source</dd>
+            <dt>S</dt><dd>Stop</dd>
+            <dt>← / →</dt><dd>Scrub 2s (hold Shift for 5s)</dd>
+            <dt>E</dt><dd>Export MIDI</dd>
+            <dt>M</dt><dd>Toggle the mixer</dd>
+            <dt>?</dt><dd>Show this sheet</dd>
+          </dl>
+        </div>
+      )}
     </main>
   );
 }

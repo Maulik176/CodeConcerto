@@ -8,6 +8,7 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import * as z from "zod/v4";
 import { analyzeLocally } from "../app/lib/concerto.ts";
 import { augmentReviewWithStaticAnalysis } from "../app/lib/static-analysis.ts";
+import { maintainabilityBand } from "../app/lib/maintainability.ts";
 import {
   MUSIC_STYLES,
   analyzeCodeProfile,
@@ -29,6 +30,7 @@ function compositionSummary(composition) {
     style: MUSIC_STYLES[composition.style].label,
     tempo: composition.tempo,
     key: `${composition.key} ${composition.scale}`,
+    progression: composition.progression,
     complexity: composition.complexity,
     durationSeconds: Number(composition.duration.toFixed(2)),
     notes: composition.noteCount,
@@ -36,6 +38,15 @@ function compositionSummary(composition) {
       name: track.name,
       role: track.detail,
       notes: track.notes.length,
+    })),
+    sections: (composition.sections || []).map((section) => ({
+      function: section.name,
+      lines: `${section.startLine}-${section.endLine}`,
+      startsAtSeconds: Number(section.startTime.toFixed(2)),
+      endsAtSeconds: Number(section.endTime.toFixed(2)),
+      cyclomatic: section.cyclomatic,
+      recursive: section.recursive,
+      motifDegrees: section.motif,
     })),
     interpretation: composition.interpretation,
     ...(composition.diffStats ? { diff: composition.diffStats } : {}),
@@ -53,6 +64,8 @@ function analyzeStructure(code) {
   const signature = getLanguageSignature(code);
   const profile = analyzeCodeProfile(code);
   const review = analyzeCode(code);
+  const structure = review.structure;
+
   return {
     language: signature.language,
     languageKey: signature.key,
@@ -65,11 +78,53 @@ function analyzeStructure(code) {
     comments: profile.comments,
     nestingDepth: profile.nestingDepth,
     complexity: review.complexity,
+    ...(structure
+      ? {
+        parsed: {
+          origin: structure.origin,
+          cyclomatic: structure.cyclomatic,
+          maxDepth: structure.maxDepth,
+          maintainability: structure.maintainability,
+          maintainabilityBand: maintainabilityBand(structure.maintainability),
+          codeLines: structure.codeLines,
+          commentLines: structure.commentLines,
+          imports: structure.imports,
+          exports: structure.exports,
+          entryPoints: structure.entryPoints,
+          callGraph: structure.callGraph,
+          units: structure.functions.map((unit) => ({
+            name: unit.name,
+            kind: unit.kind,
+            lines: `${unit.startLine}-${unit.endLine}`,
+            params: unit.params,
+            isAsync: unit.isAsync,
+            isExported: unit.isExported,
+            cyclomatic: unit.cyclomatic,
+            nesting: unit.depth,
+            loc: unit.loc,
+            recursive: unit.recursive,
+            calls: unit.calls,
+          })),
+        },
+      }
+      : {}),
     semanticRisks: review.findings.map((finding) => ({
       line: finding.line,
+      lines: finding.lines,
       severity: finding.severity,
+      category: finding.category,
+      function: finding.functionName,
       title: finding.title,
+      explanation: finding.explanation,
+      suggestion: finding.suggestion,
       musicalCue: finding.musicalCue,
+    })),
+    codeHealth: (review.advisories || []).map((advisory) => ({
+      line: advisory.line,
+      severity: advisory.severity,
+      category: advisory.category,
+      title: advisory.title,
+      suggestion: advisory.suggestion,
     })),
   };
 }

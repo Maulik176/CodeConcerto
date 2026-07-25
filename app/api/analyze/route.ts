@@ -152,6 +152,11 @@ export async function POST(request: Request) {
       ...review,
       summary,
       riskScore: Math.max(review.riskScore, fallback.riskScore),
+      // Structure and code-health notes are proved locally, so they are never taken
+      // from the model — the deterministic pass owns them in both branches.
+      complexity: fallback.complexity,
+      structure: fallback.structure,
+      advisories: fallback.advisories,
       key: findings.length > 0 ? fallback.key : review.key,
       findings,
       patchedCode: deterministicCorrection ? fallback.patchedCode : review.patchedCode,
